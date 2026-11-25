@@ -1,0 +1,40 @@
+========================================================================
+PASTA DE CENÁRIOS E IMAGENS DE DOMÍNIO PÚBLICO (GAMETERAPIA)
+========================================================================
+
+Esta pasta foi criada para que fisioterapeutas, terapeutas ocupacionais e
+desenvolvedores possam adicionar novos cenários e imagens de domínio público
+à plataforma de reabilitação.
+
+COMO ADICIONAR NOVOS CENÁRIOS:
+------------------------------------------------------------------------
+1. Baixe imagens de domínio público ou livres de direitos autorais de fontes como:
+   - NASA Image and Video Library (https://images.nasa.gov) - Imagens espaciais incríveis
+   - Unsplash (https://unsplash.com) - Natureza, oceanos, florestas
+   - Pixabay (https://pixabay.com) - Ilustrações e paisagens terapêuticas
+   - Wikimedia Commons (https://commons.wikimedia.org) - Domínio público global
+
+2. Salve o arquivo de imagem (.jpg, .png, .webp ou .svg) diretamente dentro desta pasta:
+   C:\Users\alves\.gemini\antigravity-ide\scratch\rehab-platform\public\backgrounds\
+
+   Exemplo de nome:
+   praia-calma.jpg
+   galaxia-azul.png
+   jardim-zen.webp
+
+3. No aplicativo:
+   - Abra a plataforma e clique em "Criar Novo Jogo" ou "Estúdio de Gameterapia".
+   - Na opção de "Cenário Personalizado", digite:
+     /backgrounds/praia-calma.jpg
+   - Ou simplesmente faça o Upload do arquivo diretamente na tela!
+
+4. O sistema irá carregar o cenário no jogo, permitindo ajustar a opacidade
+   da câmera para que o paciente veja o cenário e seu corpo simultaneamente.
+
+CENÁRIOS PRÉ-INSTALADOS:
+------------------------------------------------------------------------
+- ocean.svg    -> Fundo do Mar (Coleta de Bolhas Marinhas)
+- forest.svg   -> Pomar Terapêutico (Colheita de Frutas / Maçãs)
+- space.svg    -> Odisséia Espacial (Alcance Estelar)
+- sunset.svg   -> Céu Zen / Pôr do Sol (Relaxamento Motor)
+- crystals.svg -> Caverna dos Cristais (Coleta de Gemas)

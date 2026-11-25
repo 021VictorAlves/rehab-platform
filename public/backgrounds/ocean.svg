@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <!-- Gradiente Profundo do Oceano -->
+    <linearGradient id="oceanGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="35%" stop-color="#0369a1" />
+      <stop offset="70%" stop-color="#075985" />
+      <stop offset="100%" stop-color="#082f49" />
+    </linearGradient>
+
+    <!-- Raios de Sol Subaquáticos -->
+    <linearGradient id="sunrayGrad1" x1="0%" y1="0%" x2="30%" y2="100%">
+      <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.35" />
+      <stop offset="60%" stop-color="#38bdf8" stop-opacity="0.1" />
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="sunrayGrad2" x1="100%" y1="0%" x2="70%" y2="100%">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.3" />
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Gradiente de Bolha Decorativa -->
+    <radialGradient id="bubbleGlow" cx="30%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.8" />
+      <stop offset="40%" stop-color="#38bdf8" stop-opacity="0.4" />
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.1" />
+    </radialGradient>
+  </defs>
+
+  <!-- Fundo do Mar -->
+  <rect width="1920" height="1080" fill="url(#oceanGrad)" />
+
+  <!-- Raios de Luz Solar Penetando as Águas -->
+  <polygon points="400,0 650,0 850,1080 350,1080" fill="url(#sunrayGrad1)" />
+  <polygon points="800,0 1050,0 1350,1080 900,1080" fill="url(#sunrayGrad1)" />
+  <polygon points="1200,0 1450,0 1750,1080 1300,1080" fill="url(#sunrayGrad2)" />
+  <polygon points="150,0 350,0 550,1080 100,1080" fill="url(#sunrayGrad1)" />
+
+  <!-- Silhuetas de Ondas no Fundo / Corais -->
+  <path d="M0 920 Q 350 880 700 940 T 1400 910 T 1920 950 L 1920 1080 L 0 1080 Z" fill="#0c4a6e" opacity="0.6" />
+  <path d="M0 980 Q 450 940 900 990 T 1800 960 L 1920 970 L 1920 1080 L 0 1080 Z" fill="#082f49" opacity="0.9" />
+
+  <!-- Bolhas Ambientais Decorativas Flutuando -->
+  <circle cx="250" cy="700" r="28" fill="url(#bubbleGlow)" stroke="#7dd3fc" stroke-width="1.5" opacity="0.5" />
+  <circle cx="280" cy="550" r="16" fill="url(#bubbleGlow)" stroke="#7dd3fc" stroke-width="1" opacity="0.6" />
+  <circle cx="320" cy="400" r="22" fill="url(#bubbleGlow)" stroke="#7dd3fc" stroke-width="1.5" opacity="0.45" />
+
+  <circle cx="1650" cy="650" r="32" fill="url(#bubbleGlow)" stroke="#7dd3fc" stroke-width="1.5" opacity="0.5" />
+  <circle cx="1600" cy="480" r="18" fill="url(#bubbleGlow)" stroke="#7dd3fc" stroke-width="1" opacity="0.6" />
+  <circle cx="1720" cy="350" r="24" fill="url(#bubbleGlow)" stroke="#7dd3fc" stroke-width="1.5" opacity="0.4" />
+
+  <circle cx="950" cy="580" r="14" fill="url(#bubbleGlow)" stroke="#7dd3fc" stroke-width="1" opacity="0.4" />
+  <circle cx="1020" cy="420" r="20" fill="url(#bubbleGlow)" stroke="#7dd3fc" stroke-width="1.5" opacity="0.5" />
+</svg>

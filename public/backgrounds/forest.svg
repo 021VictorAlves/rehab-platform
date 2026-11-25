@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <!-- Gradiente Céu Claro -->
+    <linearGradient id="skyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#7dd3fc" />
+      <stop offset="85%" stop-color="#bae6fd" />
+      <stop offset="100%" stop-color="#ecfccb" />
+    </linearGradient>
+
+    <!-- Brilho Solar -->
+    <radialGradient id="sunGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="1" />
+      <stop offset="35%" stop-color="#facc15" stop-opacity="0.8" />
+      <stop offset="70%" stop-color="#fbbf24" stop-opacity="0.25" />
+      <stop offset="100%" stop-color="#fef08a" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Gradiente das Copas dos Pomares -->
+    <linearGradient id="canopyBack" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4ade80" />
+      <stop offset="100%" stop-color="#15803d" />
+    </linearGradient>
+    <linearGradient id="canopyFront" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#22c55e" />
+      <stop offset="100%" stop-color="#166534" />
+    </linearGradient>
+
+    <!-- Gradiente de Colinas -->
+    <linearGradient id="hillGrad1" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#86efac" />
+      <stop offset="100%" stop-color="#22c55e" />
+    </linearGradient>
+    <linearGradient id="hillGrad2" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4ade80" />
+      <stop offset="100%" stop-color="#15803d" />
+    </linearGradient>
+  </defs>
+
+  <!-- Céu Claro -->
+  <rect width="1920" height="1080" fill="url(#skyGrad)" />
+
+  <!-- Sol Suave no Topo -->
+  <circle cx="960" cy="180" r="280" fill="url(#sunGlow)" />
+  <circle cx="960" cy="180" r="70" fill="#fef9c3" />
+
+  <!-- Colinas Suaves ao Fundo -->
+  <path d="M0 720 Q 500 640 1000 690 T 1920 660 L 1920 1080 L 0 1080 Z" fill="url(#hillGrad1)" opacity="0.75" />
+  <path d="M0 810 Q 600 750 1200 820 T 1920 780 L 1920 1080 L 0 1080 Z" fill="url(#hillGrad2)" opacity="0.9" />
+
+  <!-- Copas de Árvores do Pomar - Lado Esquerdo (Superior) -->
+  <circle cx="120" cy="180" r="240" fill="url(#canopyBack)" opacity="0.6" />
+  <circle cx="280" cy="120" r="200" fill="url(#canopyFront)" opacity="0.7" />
+  <circle cx="0" cy="320" r="220" fill="url(#canopyFront)" opacity="0.8" />
+
+  <!-- Copas de Árvores do Pomar - Lado Direito (Superior) -->
+  <circle cx="1800" cy="190" r="250" fill="url(#canopyBack)" opacity="0.6" />
+  <circle cx="1640" cy="130" r="210" fill="url(#canopyFront)" opacity="0.7" />
+  <circle cx="1920" cy="340" r="230" fill="url(#canopyFront)" opacity="0.8" />
+
+  <!-- Chão Gramado do Pomar -->
+  <path d="M0 920 Q 480 870 960 910 T 1920 890 L 1920 1080 L 0 1080 Z" fill="#14532d" />
+</svg>

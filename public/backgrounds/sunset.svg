@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <!-- Gradiente Pôr do Sol Calmo -->
+    <linearGradient id="sunsetSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#312e81" />
+      <stop offset="35%" stop-color="#6366f1" />
+      <stop offset="65%" stop-color="#f43f5e" />
+      <stop offset="85%" stop-color="#fb923c" />
+      <stop offset="100%" stop-color="#fef08a" />
+    </linearGradient>
+
+    <!-- Sol Pôr do Sol -->
+    <radialGradient id="sunGlowZen" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="30%" stop-color="#fef08a" stop-opacity="0.9" />
+      <stop offset="70%" stop-color="#f97316" stop-opacity="0.3" />
+      <stop offset="100%" stop-color="#f43f5e" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Silhueta Montanhas -->
+    <linearGradient id="mountainBack" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#881337" stop-opacity="0.7" />
+      <stop offset="100%" stop-color="#4c0519" stop-opacity="0.9" />
+    </linearGradient>
+    <linearGradient id="mountainFront" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4c0519" />
+      <stop offset="100%" stop-color="#1e1b4b" />
+    </linearGradient>
+  </defs>
+
+  <!-- Céu Pôr do Sol -->
+  <rect width="1920" height="1080" fill="url(#sunsetSky)" />
+
+  <!-- Sol Baixo no Horizonte -->
+  <circle cx="960" cy="650" r="260" fill="url(#sunGlowZen)" />
+  <circle cx="960" cy="650" r="75" fill="#fffbeb" />
+
+  <!-- Montanhas ao Fundo -->
+  <polygon points="0,750 350,550 700,740 1150,520 1600,720 1920,590 1920,1080 0,1080" fill="url(#mountainBack)" />
+  <!-- Montanhas Frontais -->
+  <polygon points="0,850 480,680 920,860 1420,670 1920,840 1920,1080 0,1080" fill="url(#mountainFront)" />
+</svg>
