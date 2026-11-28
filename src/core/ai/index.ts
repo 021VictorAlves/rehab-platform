@@ -1,5 +1,5 @@
 export { PromptBuilder } from './PromptBuilder';
-export { ExerciseGenerator } from './ExerciseGenerator';
+export { ExerciseGenerator, createGameSpecFromPrescription } from './ExerciseGenerator';
 export type {
   ConditionType,
   AffectedLimb,

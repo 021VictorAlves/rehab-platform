@@ -6,62 +6,57 @@
 
 ## 📋 Visão Geral
 
-O **RehabPlatform** é uma aplicação web desenvolvida para democratizar o acesso à gameterapia na fisioterapia e terapia ocupacional. Inspirado em sistemas que utilizam sensores dedicados (como Leap Motion ou projetores interativos), o projeto elimina a necessidade de hardwares caros ou proprietários, utilizando apenas uma **webcam convencional** ou a **câmera de um smartphone**.
+O **RehabPlatform** é uma aplicação web desenvolvida para democratizar o acesso à gameterapia na fisioterapia e terapia ocupacional. Inspirado em sistemas de referência com sensores dedicados (como Leap Motion, MindMotion GO e projetores interativos), o projeto elimina a necessidade de hardwares proprietários caros, utilizando apenas uma **webcam convencional** ou a **câmera de um smartphone**.
 
-A plataforma é projetada com foco em **baixo consumo de recursos computacionais**, permitindo sua execução fluida em computadores modestos e dispositivos móveis, sem qualquer dependência de serviços pagos ou licenças comerciais.
+A plataforma funciona **100% offline-first no navegador** (via WebAssembly local e IndexedDB), garantindo zero custo de licença, privacidade LGPD e execução fluida em computadores modestos ou celulares.
 
 ---
 
 ## ✨ Principais Funcionalidades
 
-### 🎮 1. Catálogo com mais de 10 Jogos Terapêuticos
-- **Membros Superiores (Sentado ou em Pé):**
-  - *Alcance Estelar*: Foco em amplitude articular (ROM) e controle de velocidade.
-  - *Coleta de Frutas*: Treino de coordenação visomotora e precisão distal.
-  - *Cata-Bolas*: Agilidade e reflexo contra o relógio.
-  - *Cruzamento de Linhas*: Estimulação da travessia de linha média corporal.
-  - *Equilíbrio Zen*: Sustentação postural isométrica para controle de tremores.
-  - *Pop Bolhas*: Estímulo à motricidade fina e rapidez de movimento.
-  - *Alvo em Movimento*: Rastreamento visual e antecipação motora.
-  - *Tiro ao Alvo*: Foco atencional e fixação de membros.
-- **Membros Inferiores (Em Pé com Rastreamento Corporal Completo):**
-  - *Chute ao Gol*: Interação com os pés para chutar a bola na direção dos cantos da trave, treinando suporte unipodal, força e equilíbrio dinâmico.
-  - *Desvio de Obstáculos*: Treino de marcha estacionária e deslocamento lateral de centro de gravidade.
+### 🎮 1. Catálogo Clínico com 14 Jogos Terapêuticos & Estúdio Criador
+Cada protocolo do catálogo possui um **Fundo Virtual exclusivo estilo Teams** (`public/backgrounds/*.svg` com segmentação corporal em tempo real, desfoque ou modo mesclado) e suporte ao **Estúdio de Gameterapia** e geração por JSON:
+- **Futebol & Projetor**:
+  - *Futebol Terapêutico: Defesa do Goleiro* e *Torneio de Pênaltis*, com seletor de **Bola Parada** ou **Bola em Movimento** (trajetória parabólica, luvas/chute ao gol e animações visuais).
+  - *Futebol Terapêutico: Chute a Gol* (membros inferiores, flexão de quadril/joelho e equilíbrio unipodal).
+- **Membros Superiores, AVC & Coordenação**:
+  - Alcance unilateral/alternado (*Pomar da Natureza D/E*, *Estação Orbital Cósmica*, *Caverna dos Cristais*, *Fundo do Mar*, *Jardim das Borboletas*, *Treino Neuro-Rápido 60s*, *Pôr do Sol Zen*).
+  - **Isometria Zen (`hold`)**: sustentação isométrica de ~2s dentro do alvo para estabilização glenoumeral.
+  - **Constelação em Trajeto (`trace`)**: ligação sequencial guiada por 3 marcos espaciais (*Path Tracing*).
+- **Cognitivo-Motor & Parkinson (`go_nogo`)**:
+  - **Semáforo Cognitivo**: dupla tarefa Go / No-Go com alvos inibitórios vermelhos para controle de impulso.
 
-### 📐 2. Validação e Calibração de Lateralidade
-- Módulo de validação pré-jogo para detecção precisa e calibração de membro comprometido vs. membro sadio (mão direita vs. esquerda, pé direito vs. esquerdo).
-- Redução de falsos positivos com compensação de espelhamento de câmera.
+### 🖐️ 2. Módulo Fino de Mãos e Dedos (`/hand-rehab` — 21 Landmarks)
+- Rastreamento estilo **Leap Motion** via `MediaPipe HandLandmarker` offline-first (`public/models/hand_landmarker.task`):
+  - **Pinça de Precisão** (polegar-indicador invariante à escala).
+  - **Abrir e Fechar Mão** (amplitude global anti-espasticidade).
+  - **Piano / Oposição de 4 Dedos** com síntese musical em Web Audio.
+  - Medição em tempo real de pinça (%), abertura global (%) e ângulo de prono-supinação do punho (°).
 
-### 🎨 3. Cenários e Backgrounds Personalizáveis
-- Capacidade de criar e carregar novos cenários em SVG ou imagens de domínio público na pasta `public/backgrounds/`.
-- Permite ao profissional de saúde adaptar a temática visual à faixa etária e interesse do paciente.
+### 📐 3. Calibração de Lateralidade, ADM (15s), Regra Anti-Burst & DDA
+- **Validação & Calibração de Mãos (D/E)**: detecção automática de espelhamento, trava estrita de lateralidade (impede pontuar com a mão errada), guarda contra mão fantasma e proteção anti-burst (carência pós-spawn, trava anti-camping e confirmação multi-frame).
+- **Regra de Mão Única**: exercícios unilaterais nunca exigem manter a outra mão levantada na tela.
+- **Calibração Ativa da ADM (15s)**: mapeia o envelope confortável e indolor do paciente por lado (direito/esquerdo) para posicionar alvos dentro da sua amplitude segura.
+- **Dificuldade Adaptativa em Tempo Real (DDA Auto/Fixo)**: ajusta tamanho, dispersão e velocidade dos alvos conforme o desempenho motor do paciente.
+- **Alerta de Tronco ao Vivo & Comandos de Voz (PT-BR)**: aviso postural suave quando há inclinação lateral sustentada (> 14°), contagem regressiva 3-2-1 e modo Tela Cheia para TV/projetores.
 
-### 📄 4. Laudo Clínico em PDF com Fundamentação Científica
-- Substituição de arquivos brutos por relatórios médicos formatados como exames tradicionais.
-- Métricas quantitativas de reabilitação:
-  - Tempo de reação motora e cadência de repetições.
-  - Amplitude de Movimento (ROM) em graus.
-  - Índice de Assimetria Bilateral (comparação membro parético vs. preservado).
-  - Índice de Tremor e Estabilidade Motora (vital para Doença de Parkinson).
-- Gráficos integrados de evolução temporal e distribuição espacial de acertos.
-- Fundamentação baseada em literatura científica (Neuroplasticidade, Aprendizado Motor e Escala Fugl-Meyer).
-
-### ⚡ 5. Eficiência e Acessibilidade (100% Local e Open Source)
-- **Zero Custos de Licença**: Construído integralmente com tecnologias de licenças permissivas (MIT, Apache-2.0).
-- **Sem Backend Obrigatório**: Inferência de visão computacional via WebAssembly (WASM) direto no navegador do usuário, garantindo privacidade e custo zero de infraestrutura.
+### 📊 4. Telemetria Biomecânica 3D, Mapa de Calor 4×4, LGPD & Laudo PDF
+- Cinemática real via **3D `worldLandmarks`** (elevação de ombro, flexão de joelho, velocidade angular, suavidade de trajetória, tremor pré-filtro, resistência à fadiga e compensação de tronco).
+- **Mapa de Calor Espacial de Alcance (4×4)**: cobertura anatômica por quadrante com acertos, precisão e tempo médio de reação no Dashboard e no Laudo PDF.
+- **Perfis Locais de Pacientes (LGPD)**: isolamento de métricas por paciente, sanitização de mídia/CSV e exclusão granular.
+- **Laudo Clínico Oficial em PDF (2 páginas A4)**: mapa radar dos 6 domínios neurofuncionais, grade espacial 4×4 vetorial, tabela normativa científica e identificação configurável do fisioterapeuta.
 
 ---
 
 ## 🛠️ Tecnologias Utilizadas
 
 - **Interface & Lógica:** [React 19](https://react.dev/), [TypeScript](https://www.typescriptlang.org/)
-- **Build & Dev Server:** [Vite](https://vite.dev/)
-- **Estilização:** [Tailwind CSS](https://tailwindcss.com/)
-- **Ícones:** [Lucide React](https://lucide.dev/)
-- **Visão Computacional & Tracking:** [Google MediaPipe Vision](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) (Pose Landmarker Lite local via WASM)
-- **Persistência Local:** [Dexie.js](https://dexie.com/) (IndexedDB no navegador)
-- **Geração de Laudos Clínicos:** [jsPDF](https://github.com/parallax/jsPDF) e [html2canvas](https://html2canvas.hertzen.com/)
-- **Testes Automatizados:** [Vitest](https://vitest.dev/)
+- **Build & Dev Server:** [Vite 8](https://vite.dev/) + `@vitejs/plugin-basic-ssl` (HTTPS local)
+- **Estilização & Gráficos:** [Tailwind CSS v4](https://tailwindcss.com/), [Lucide React](https://lucide.dev/), [Recharts](https://recharts.org/)
+- **Visão Computacional (Offline-First):** [Google MediaPipe Vision](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) (`PoseLandmarker` 33 pts + segmentação & `HandLandmarker` 21 pts via WASM local)
+- **Persistência Local:** IndexedDB nativo (`DatabaseService`) e `localStorage` por paciente
+- **Geração de Laudos Clínicos:** [jsPDF](https://github.com/parallax/jsPDF) (renderização vetorial nativa com importação dinâmica)
+- **Testes Automatizados & Lint:** [Vitest](https://vitest.dev/) (19 suítes / 122 testes) e [Oxlint](https://oxc.rs/)
 
 ---
 
@@ -86,59 +81,66 @@ npm install
 ```bash
 npm run dev
 ```
-Acesse a aplicação pelo navegador em:
-- **Computador:** `http://localhost:5173/`
-- **Rede Local / Celular:** `http://<seu-ip-local>:5173/`
+Acesse no computador em `http://localhost:5173/`.
 
-### 4. Executar os Testes Automatizados
+### 4. Executar Testes, Lint e Build de Produção
 ```bash
 npx vitest run
-```
-
-### 5. Gerar a Build de Produção
-```bash
+npx oxlint --quiet src
 npm run build
 ```
 
 ---
 
-## 📱 Dica de Acesso via Smartphone na Rede Local
+## 📱 Acesso via Smartphone ou TV na Rede Wi-Fi (HTTPS Local)
 
-Navegadores bloqueiam o uso da câmera via WebRTC em conexões HTTP normais por IP externo. Para usar a câmera do celular conectado ao mesmo Wi-Fi sem precisar de certificados HTTPS:
-1. No navegador Google Chrome do celular, acesse: `chrome://flags/#unsafely-treat-insecure-origin-as-secure`
-2. Ative a opção (*Enabled*) e insira o endereço IP da sua máquina com a porta (exemplo: `http://192.168.0.2:5173`).
-3. Toque em **Relaunch**. A câmera funcionará nativamente no navegador do celular.
+Navegadores móveis exigem contexto seguro (HTTPS) para liberar a webcam por IP na rede Wi-Fi. Utilize o comando HTTPS já configurado no projeto:
+
+```bash
+npm run dev:https
+```
+
+Depois, abra `https://<seu-ip-local>:5173/` no navegador do celular e aceite o certificado de desenvolvimento local.
 
 ---
 
 ## 📂 Estrutura de Pastas
 
-```
+```text
 rehab-platform/
-├── public/                 # Modelos WASM do MediaPipe e backgrounds SVG
-│   ├── backgrounds/        # Cenários dos jogos
-│   ├── models/             # Modelos de pose e visão
-│   └── wasm/               # Binários WebAssembly offline
+├── public/
+│   ├── backgrounds/        # 14+ cenários SVG temáticos exclusivos estilo Fundo Virtual
+│   ├── models/             # Modelos locais pose_landmarker_lite.task e hand_landmarker.task
+│   └── wasm/               # Binários WebAssembly offline do MediaPipe
 ├── src/
-│   ├── components/         # Componentes React reutilizáveis
-│   │   ├── ai/             # Modais de prescrição e geração de jogos
-│   │   ├── pose/           # Serviço de rastreamento de pose corporal
-│   │   ├── reports/        # Componentes visuais do laudo clínico
-│   │   └── webcam/         # Captura e gerenciamento de vídeo
-│   ├── core/               # Lógica de negócio, jogos e relatórios
-│   │   ├── ai/             # Gerador de jogos terapêuticos
-│   │   ├── database/       # Banco de dados Dexie/IndexedDB
-│   │   ├── games/          # Catálogo e engine dos 10+ jogos
-│   │   ├── motion/         # Detecção de movimento e calibração de lateralidade
-│   │   ├── reports/        # Serviço de geração de PDF clínico
-│   │   └── tracking/       # Métricas de evolução e dashboard
-│   ├── pages/              # Telas principais (Dashboard, Jogos, Relatórios, etc.)
-│   └── types/              # Definições de tipos TypeScript
-└── vite.config.ts          # Configuração do Vite
+│   ├── components/
+│   │   ├── ai/             # Modais de prescrição clínica
+│   │   ├── common/         # Acessibilidade de modais (useAccessibleModal)
+│   │   ├── dashboard/      # Mapa de Calor Espacial 4x4 (ReachHeatmapCard)
+│   │   ├── game/           # Arena HUD, calibração de lateralidade, ADM 15s e conclusão
+│   │   ├── games/          # Catálogo, Estúdio Criador e controles de Futebol
+│   │   ├── hand/           # Serviço HandLandmarker (21 landmarks)
+│   │   ├── patients/       # Gestão de pacientes local e consentimento LGPD
+│   │   ├── pose/           # Serviço PoseLandmarker, filtro One-Euro e canvas
+│   │   ├── reports/        # Prévia do Laudo Clínico PDF
+│   │   └── webcam/         # Captura WebRTC + Fundo Virtual em tempo real
+│   ├── core/
+│   │   ├── ai/             # Gerador de protocolos terapêuticos
+│   │   ├── audio/          # VoiceCoachService (comandos de voz PT-BR)
+│   │   ├── database/       # Banco local IndexedDB e exportação JSON
+│   │   ├── games/          # Catálogo (14 jogos), ReachStars, motor dinâmico, DDA e física da bola
+│   │   ├── hand/           # Cinemática 21 pts (pinça, abertura, piano e prono-supinação)
+│   │   ├── motion/         # LateralidadeService, RomCalibrationService e MotionDetector
+│   │   ├── patients/       # PatientProfileService (isolamento LGPD)
+│   │   ├── reports/        # PdfReportService (PDF vetorial A4 com radar e heatmap)
+│   │   ├── security/       # Sanitização de URLs, upload de fundo e fórmulas CSV
+│   │   └── tracking/       # BiomechanicsSessionCollector (3D/4x4), DashboardService e métricas
+│   └── pages/              # Home, Game, HandRehab (/hand-rehab), Metrics e Dashboard
+└── vite.config.ts          # Build otimizada por chunks + suporte --mode https
 ```
 
 ---
 
 ## 📄 Licença
 
-Este projeto é disponibilizado sob a licença **MIT** - permitindo uso livre, modificação e distribuição gratuita tanto para clínicas quanto para pesquisadores e desenvolvedores independentes.
+Este projeto é disponibilizado sob a licença **MIT**, permitindo uso livre, modificação e distribuição gratuita para clínicas, pesquisadores e desenvolvedores.

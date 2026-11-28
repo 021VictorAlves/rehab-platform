@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { GameFactory } from '../../core/games/engine';
 import type { GameSpecification } from '../../core/games/engine';
+import { useAccessibleModal } from '../common/useAccessibleModal';
 
 interface AiGameEngineModalProps {
   isOpen: boolean;
@@ -33,6 +34,7 @@ const DEFAULT_JSON = JSON.stringify(
 );
 
 export function AiGameEngineModal({ isOpen, onClose, onLaunchGame }: AiGameEngineModalProps) {
+  const dialogRef = useAccessibleModal(isOpen, onClose);
   const [jsonInput, setJsonInput] = useState<string>(DEFAULT_JSON);
   const [error, setError] = useState<string | null>(null);
   const [parsedSpec, setParsedSpec] = useState<GameSpecification | null>(() => {
@@ -112,7 +114,7 @@ export function AiGameEngineModal({ isOpen, onClose, onLaunchGame }: AiGameEngin
           game: 'ReachStars',
           targets: 30,
           duration: 360,
-          movements: ['right_arm_up', 'left_arm_up', 'both_arms_up'],
+          movements: ['right_arm_up', 'left_arm_up'],
           difficulty: 'hard',
         };
         break;
@@ -145,8 +147,17 @@ export function AiGameEngineModal({ isOpen, onClose, onLaunchGame }: AiGameEngin
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
-      <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 relative text-white space-y-6 max-h-[90vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Motor de Jogos Dinâmicos por IA"
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 relative text-white space-y-6 max-h-[90vh] overflow-y-auto focus:outline-none"
+      >
         {/* Fechar */}
         <button
           onClick={onClose}

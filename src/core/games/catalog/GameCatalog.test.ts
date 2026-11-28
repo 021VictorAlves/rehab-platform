@@ -1,10 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { CATALOGO_JOGOS_TERAPEUTICOS } from './gameCatalogData';
 import { GameFactory } from '../engine';
 
 describe('Catálogo Clínico de Gameterapia', () => {
-  it('deve conter pelo menos 10 jogos terapêuticos pré-configurados', () => {
-    expect(CATALOGO_JOGOS_TERAPEUTICOS.length).toBeGreaterThanOrEqual(10);
+  it('deve conter pelo menos 14 jogos terapêuticos pré-configurados', () => {
+    expect(CATALOGO_JOGOS_TERAPEUTICOS.length).toBeGreaterThanOrEqual(14);
   });
 
   it('todos os jogos devem possuir especificação técnica e clínica válida', () => {
@@ -19,6 +21,21 @@ describe('Catálogo Clínico de Gameterapia', () => {
       expect(item.spec.targetType).toBeTruthy();
       expect(item.spec.scenarioId).toBeTruthy();
       expect(item.spec.backgroundUrl).toBeTruthy();
+    }
+  });
+
+  it('todos os jogos do catálogo devem ter um Fundo Virtual exclusivo e o arquivo SVG correspondente em public/backgrounds', () => {
+    const publicDir = path.resolve(process.cwd(), 'public');
+    const urls = CATALOGO_JOGOS_TERAPEUTICOS.map((item) => item.spec.backgroundUrl);
+    const uniqueUrls = new Set(urls);
+
+    expect(uniqueUrls.size).toBe(CATALOGO_JOGOS_TERAPEUTICOS.length);
+
+    for (const url of urls) {
+      expect(url).toBeDefined();
+      const relativePath = url!.replace(/^\/+/, '');
+      const fullPath = path.join(publicDir, relativePath);
+      expect(fs.existsSync(fullPath)).toBe(true);
     }
   });
 
@@ -49,5 +66,18 @@ describe('Catálogo Clínico de Gameterapia', () => {
     expect(soccerGames.length).toBeGreaterThanOrEqual(2);
     expect(avcGames.length).toBeGreaterThanOrEqual(2);
     expect(parkinsonGames.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('jogos de membro superior devem aplicar regra de mão única sem exigir manter a outra levantada', () => {
+    for (const item of CATALOGO_JOGOS_TERAPEUTICOS) {
+      const lowered = item.spec.movements.map((m) => m.toLowerCase());
+      const hasSide = lowered.some((m) => m.includes('right') || m.includes('left'));
+      expect(hasSide && lowered.includes('both_arms_up')).toBe(false);
+
+      if (item.spec.bodySegment !== 'lower_limbs') {
+        const runtime = GameFactory.createFromSpec(item.spec);
+        expect(runtime.getSpecification().requireOppositeHandRaised).toBe(false);
+      }
+    }
   });
 });

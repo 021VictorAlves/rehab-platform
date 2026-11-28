@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PromptBuilder } from './PromptBuilder';
-import { ExerciseGenerator } from './ExerciseGenerator';
+import { ExerciseGenerator, createGameSpecFromPrescription } from './ExerciseGenerator';
 import type { PatientProfile } from './types';
 
 describe('Módulo de Integração com IA (Prescrição de Exercícios)', () => {
@@ -26,6 +26,7 @@ describe('Módulo de Integração com IA (Prescrição de Exercícios)', () => {
       expect(systemInstruction).toContain('right_arm_up');
       expect(systemInstruction).toContain('left_arm_up');
       expect(systemInstruction).toContain('both_arms_up');
+      expect(systemInstruction).toContain('NÃO instrua nem exija manter a outra mão levantada');
     });
 
     it('deve gerar JSON Schema válido para structured outputs', () => {
@@ -160,6 +161,40 @@ describe('Módulo de Integração com IA (Prescrição de Exercícios)', () => {
       const outputBilateral = await generator.generateExercise(inputStandingBilateral);
       expect(outputBilateral.nome).toBe('Futebol Terapêutico');
       expect(outputBilateral.movimentos).toEqual(['both_feet_kick']);
+    });
+
+    it('deve converter prescrição gerada em GameSpecification executável pelo GameRuntime', () => {
+      const upperSpec = createGameSpecFromPrescription(
+        {
+          nome: 'Alcance as Estrelas',
+          movimentos: ['right_arm_up'],
+          objetivo: 20,
+          tempoMinutos: 5,
+          descricao: 'Treino de membro superior direito',
+        },
+        { postura: 'sentado', dificuldade: 'baixa', duracao: 5 }
+      );
+
+      expect(upperSpec.game).toBe('Alcance as Estrelas');
+      expect(upperSpec.targets).toBe(20);
+      expect(upperSpec.duration).toBe(300);
+      expect(upperSpec.bodySegment).toBe('upper_limbs');
+      expect(upperSpec.targetType).toBe('star');
+
+      const lowerSpec = createGameSpecFromPrescription(
+        {
+          nome: 'Futebol Terapêutico',
+          movimentos: ['left_foot_kick'],
+          objetivo: 30,
+          tempoMinutos: 4,
+        },
+        { postura: 'em_pe', dificuldade: 'alta', duracao: 4 }
+      );
+
+      expect(lowerSpec.bodySegment).toBe('lower_limbs');
+      expect(lowerSpec.targetType).toBe('soccer');
+      expect(lowerSpec.difficulty).toBe('hard');
+      expect(lowerSpec.duration).toBe(240);
     });
   });
 });

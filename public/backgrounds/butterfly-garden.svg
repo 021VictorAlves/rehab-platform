@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="45%" stop-color="#bae6fd" />
+      <stop offset="85%" stop-color="#fef9c3" />
+      <stop offset="100%" stop-color="#dcfce7" />
+    </linearGradient>
+
+    <radialGradient id="bgSun" cx="50%" cy="24%" r="36%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95" />
+      <stop offset="35%" stop-color="#fde047" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#bae6fd" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="meadowGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4ade80" />
+      <stop offset="55%" stop-color="#22c55e" />
+      <stop offset="100%" stop-color="#15803d" />
+    </linearGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#bgSky)" />
+  <rect width="1920" height="1080" fill="url(#bgSun)" />
+
+  <!-- Prado Florido com Colinas -->
+  <path d="M0 620 Q 480 560 960 610 T 1920 575 L 1920 1080 L 0 1080 Z" fill="#86efac" />
+  <path d="M0 715 Q 520 675 1040 725 T 1920 695 L 1920 1080 L 0 1080 Z" fill="url(#meadowGrad)" />
+
+  <!-- Caminho de Pedras Central -->
+  <path d="M 790 1080 Q 880 860 935 700 L 995 700 Q 1060 860 1160 1080 Z" fill="#fef3c7" opacity="0.72" />
+
+  <!-- Pérgola de Jardim Enfeitada com Flores (Moldura Natural Tipo Teams) -->
+  <rect x="190" y="95" width="38" height="985" fill="#78350f" rx="6" />
+  <rect x="1692" y="95" width="38" height="985" fill="#78350f" rx="6" />
+  <path d="M 155 120 Q 960 -15 1765 120" fill="none" stroke="#92400e" stroke-width="34" stroke-linecap="round" />
+
+  <!-- Folhagem e Flores na Pérgola -->
+  <g opacity="0.92">
+    <circle cx="230" cy="140" r="55" fill="#16a34a" />
+    <circle cx="380" cy="95" r="52" fill="#22c55e" />
+    <circle cx="580" cy="70" r="46" fill="#16a34a" />
+    <circle cx="1340" cy="70" r="46" fill="#16a34a" />
+    <circle cx="1540" cy="95" r="52" fill="#22c55e" />
+    <circle cx="1690" cy="140" r="55" fill="#16a34a" />
+
+    <!-- Flores Rosas e Amarelas na Pérgola -->
+    <circle cx="240" cy="150" r="18" fill="#f43f5e" />
+    <circle cx="360" cy="105" r="16" fill="#fb7185" />
+    <circle cx="420" cy="85" r="15" fill="#facc15" />
+    <circle cx="1500" cy="90" r="15" fill="#facc15" />
+    <circle cx="1560" cy="105" r="16" fill="#fb7185" />
+    <circle cx="1680" cy="150" r="18" fill="#f43f5e" />
+  </g>
+
+  <!-- Canteiros de Flores Coloridas na Base -->
+  <g>
+    <!-- Esquerda: Lavandas e Tulipas -->
+    <circle cx="140" cy="940" r="30" fill="#ec4899" />
+    <circle cx="215" cy="900" r="28" fill="#f43f5e" />
+    <circle cx="290" cy="955" r="26" fill="#a855f7" />
+    <circle cx="370" cy="925" r="24" fill="#facc15" />
+    <circle cx="450" cy="975" r="28" fill="#fb7185" />
+
+    <!-- Direita: Tulipas e Margaridas -->
+    <circle cx="1470" cy="970" r="28" fill="#facc15" />
+    <circle cx="1555" cy="925" r="26" fill="#a855f7" />
+    <circle cx="1640" cy="955" r="28" fill="#f43f5e" />
+    <circle cx="1725" cy="905" r="30" fill="#ec4899" />
+    <circle cx="1800" cy="950" r="26" fill="#fb7185" />
+  </g>
+
+  <!-- Pequenas Borboletas Distantes Decorativas -->
+  <g opacity="0.65">
+    <g transform="translate(460,360) rotate(-12)">
+      <ellipse cx="-12" cy="0" rx="14" ry="9" fill="#f472b6" />
+      <ellipse cx="12" cy="0" rx="14" ry="9" fill="#f472b6" />
+    </g>
+    <g transform="translate(1480,330) rotate(14)">
+      <ellipse cx="-13" cy="0" rx="15" ry="9" fill="#facc15" />
+      <ellipse cx="13" cy="0" rx="15" ry="9" fill="#facc15" />
+    </g>
+  </g>
+</svg>

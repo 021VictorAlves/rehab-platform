@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <linearGradient id="zenSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1e1b4b" />
+      <stop offset="32%" stop-color="#4f46e5" />
+      <stop offset="60%" stop-color="#f43f5e" />
+      <stop offset="82%" stop-color="#fb923c" />
+      <stop offset="100%" stop-color="#fde68a" />
+    </linearGradient>
+
+    <radialGradient id="zenSun" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="32%" stop-color="#fef08a" stop-opacity="0.92" />
+      <stop offset="72%" stop-color="#fb923c" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#f43f5e" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="zenLake" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fb923c" stop-opacity="0.7" />
+      <stop offset="45%" stop-color="#881337" stop-opacity="0.88" />
+      <stop offset="100%" stop-color="#1e1b4b" />
+    </linearGradient>
+  </defs>
+
+  <!-- Céu Crepuscular -->
+  <rect width="1920" height="720" fill="url(#zenSky)" />
+
+  <!-- Sol no Horizonte -->
+  <circle cx="960" cy="575" r="270" fill="url(#zenSun)" />
+  <circle cx="960" cy="575" r="88" fill="#fffbeb" />
+
+  <!-- Camadas de Montanhas com Névoa -->
+  <polygon points="0,610 290,460 610,590 960,440 1340,585 1660,470 1920,570 1920,730 0,730" fill="#881337" opacity="0.65" />
+  <polygon points="0,680 420,540 840,670 1280,520 1720,660 1920,610 1920,740 0,740" fill="#4c0519" opacity="0.88" />
+
+  <!-- Lago Espelhado Calmo -->
+  <rect x="0" y="720" width="1920" height="360" fill="url(#zenLake)" />
+  <!-- Reflexo Dourado na Água -->
+  <g fill="#fef08a" opacity="0.45">
+    <ellipse cx="960" cy="765" rx="95" ry="9" />
+    <ellipse cx="960" cy="810" rx="130" ry="8" />
+    <ellipse cx="960" cy="860" rx="85" ry="6" />
+    <ellipse cx="960" cy="915" rx="55" ry="5" />
+  </g>
+
+  <!-- Silhueta Elegante do Portal Torii no Lago (Esquerda) -->
+  <g transform="translate(260,515)" fill="#1e1b4b" opacity="0.92">
+    <rect x="28" y="45" width="22" height="235" />
+    <rect x="170" y="45" width="22" height="235" />
+    <path d="M -10 28 Q 110 50 230 28 L 222 52 Q 110 68 -2 52 Z" />
+    <rect x="12" y="82" width="196" height="16" rx="4" />
+  </g>
+
+  <!-- Ramo de Flor de Cerejeira (Sakura) à Direita -->
+  <path d="M 1920 180 Q 1720 210 1510 165" fill="none" stroke="#1e1b4b" stroke-width="14" stroke-linecap="round" />
+  <g fill="#fbcfe8" opacity="0.88">
+    <circle cx="1520" cy="165" r="14" />
+    <circle cx="1610" cy="182" r="18" />
+    <circle cx="1700" cy="175" r="16" />
+    <circle cx="1790" cy="195" r="20" />
+    <circle cx="1870" cy="170" r="15" />
+    <!-- Pétalas flutuantes -->
+    <ellipse cx="1430" cy="240" rx="8" ry="4" transform="rotate(25 1430 240)" />
+    <ellipse cx="1590" cy="295" rx="7" ry="4" transform="rotate(-18 1590 295)" />
+  </g>
+
+  <!-- Vitórias-Régias no Lago -->
+  <g fill="#14532d" opacity="0.85">
+    <ellipse cx="1540" cy="950" rx="72" ry="20" />
+    <ellipse cx="1680" cy="985" rx="58" ry="16" />
+    <circle cx="1540" cy="940" r="14" fill="#f9a8d4" />
+  </g>
+</svg>

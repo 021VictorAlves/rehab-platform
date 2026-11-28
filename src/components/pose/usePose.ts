@@ -6,6 +6,7 @@ export interface UsePoseOptions {
   autoInit?: boolean;
   minConfidence?: number;
   throttleStateUpdatesMs?: number; // Permite desacoplar FPS de renderização do React
+  emitStateFrames?: boolean; // Define se atualiza estado React detectionFrame (false economiza re-renders)
 }
 
 export interface UsePoseReturn {
@@ -22,7 +23,7 @@ export interface UsePoseReturn {
 }
 
 export function usePose(options?: UsePoseOptions): UsePoseReturn {
-  const { autoInit = true, throttleStateUpdatesMs = 33 } = options ?? {};
+  const { autoInit = true, throttleStateUpdatesMs = 33, emitStateFrames = true } = options ?? {};
 
   const [isModelLoading, setIsModelLoading] = useState<boolean>(false);
   const [isModelReady, setIsModelReady] = useState<boolean>(false);
@@ -79,7 +80,7 @@ export function usePose(options?: UsePoseOptions): UsePoseReturn {
         }
 
         // Throttling inteligente das re-renderizações do React para não derrubar a taxa de quadros
-        if (now - lastStateUpdateTimeRef.current >= throttleStateUpdatesMs) {
+        if (emitStateFrames && now - lastStateUpdateTimeRef.current >= throttleStateUpdatesMs) {
           setDetectionFrame(frame);
           lastStateUpdateTimeRef.current = now;
         }
@@ -87,7 +88,7 @@ export function usePose(options?: UsePoseOptions): UsePoseReturn {
 
       return frame;
     },
-    [throttleStateUpdatesMs]
+    [emitStateFrames, throttleStateUpdatesMs]
   );
 
   const reset = useCallback(() => {

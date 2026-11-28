@@ -7,6 +7,7 @@ export { SoundManager } from './SoundManager';
 export type {
   GameState,
   HandType,
+  TargetLimbMode,
   StarType,
   StarData,
   HandPoint,

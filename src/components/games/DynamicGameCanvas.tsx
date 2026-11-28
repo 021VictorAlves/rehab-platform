@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle, useRef } from 'react';
-import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
+import type { Landmark, NormalizedLandmark } from '@mediapipe/tasks-vision';
 import type { GameRuntime } from '../../core/games/engine';
 
 export interface DynamicGameCanvasProps {
@@ -8,7 +8,12 @@ export interface DynamicGameCanvasProps {
 }
 
 export interface DynamicGameCanvasHandle {
-  renderFrame: (landmarks: NormalizedLandmark[], width: number, height: number) => void;
+  renderFrame: (
+    landmarks: NormalizedLandmark[],
+    width: number,
+    height: number,
+    poseMeta?: { worldLandmarks?: Landmark[]; rawLandmarks?: NormalizedLandmark[] }
+  ) => void;
   getCanvas: () => HTMLCanvasElement | null;
 }
 
@@ -17,7 +22,12 @@ export const DynamicGameCanvas = forwardRef<DynamicGameCanvasHandle, DynamicGame
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
     useImperativeHandle(ref, () => ({
-      renderFrame: (landmarks: NormalizedLandmark[], width: number, height: number) => {
+      renderFrame: (
+        landmarks: NormalizedLandmark[],
+        width: number,
+        height: number,
+        poseMeta?: { worldLandmarks?: Landmark[]; rawLandmarks?: NormalizedLandmark[] }
+      ) => {
         const canvas = canvasRef.current;
         if (!canvas) return;
 
@@ -31,8 +41,8 @@ export const DynamicGameCanvas = forwardRef<DynamicGameCanvasHandle, DynamicGame
 
         ctx.clearRect(0, 0, width, height);
 
-        // Atualiza a física e regras dinâmicas
-        runtime.update(landmarks, performance.now());
+        // Atualiza a física e regras dinâmicas no mesmo relógio (Date.now) usado no spawn
+        runtime.update(landmarks, Date.now(), poseMeta);
 
         // Renderiza alvos, partículas e efeitos a 60 FPS
         runtime.render(ctx, width, height);
@@ -43,7 +53,7 @@ export const DynamicGameCanvas = forwardRef<DynamicGameCanvasHandle, DynamicGame
     return (
       <canvas
         ref={canvasRef}
-        className={`absolute inset-0 w-full h-full pointer-events-none ${className}`}
+        className={`absolute inset-0 w-full h-full object-cover pointer-events-none ${className}`}
       />
     );
   }

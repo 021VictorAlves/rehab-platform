@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <linearGradient id="reefWater" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#06b6d4" />
+      <stop offset="28%" stop-color="#0284c7" />
+      <stop offset="68%" stop-color="#0369a1" />
+      <stop offset="100%" stop-color="#082f49" />
+    </linearGradient>
+
+    <linearGradient id="causticRay" x1="0%" y1="0%" x2="25%" y2="100%">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.42" />
+      <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0" />
+    </linearGradient>
+
+    <radialGradient id="reefBubble" cx="30%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.85" />
+      <stop offset="45%" stop-color="#7dd3fc" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.08" />
+    </radialGradient>
+
+    <linearGradient id="sandFloor" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#d97706" stop-opacity="0.7" />
+    </linearGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#reefWater)" />
+  <path d="M0 45 Q 240 15 480 45 T 960 45 T 1440 45 T 1920 45 L 1920 0 L 0 0 Z" fill="#bae6fd" opacity="0.35" />
+
+  <polygon points="180,0 410,0 640,1080 120,1080" fill="url(#causticRay)" />
+  <polygon points="620,0 880,0 1160,1080 680,1080" fill="url(#causticRay)" />
+  <polygon points="1120,0 1390,0 1680,1080 1220,1080" fill="url(#causticRay)" />
+  <polygon points="1540,0 1760,0 1920,900 1620,1080" fill="url(#causticRay)" />
+
+  <g fill="#7dd3fc" opacity="0.35">
+    <ellipse cx="420" cy="310" rx="22" ry="10" />
+    <polygon points="398,310 384,300 384,320" />
+    <ellipse cx="485" cy="340" rx="18" ry="8" />
+    <polygon points="467,340 455,332 455,348" />
+    <ellipse cx="1460" cy="270" rx="24" ry="11" />
+    <polygon points="1484,270 1500,258 1500,282" />
+    <ellipse cx="1520" cy="310" rx="17" ry="8" />
+    <polygon points="1537,310 1549,302 1549,318" />
+  </g>
+
+  <path d="M0 890 Q 480 830 960 895 T 1920 865 L 1920 1080 L 0 1080 Z" fill="#0c4a6e" />
+  <path d="M0 950 Q 520 910 1020 965 T 1920 935 L 1920 1080 L 0 1080 Z" fill="url(#sandFloor)" />
+
+  <g fill="none" stroke="#10b981" stroke-width="18" stroke-linecap="round" opacity="0.72">
+    <path d="M 110 1080 Q 60 880 130 690 T 100 410" />
+    <path d="M 185 1080 Q 235 900 170 730 T 215 480" stroke="#34d399" stroke-width="14" />
+  </g>
+  <path d="M 210 1080 C 210 920 270 840 310 900 C 330 820 400 840 400 940 C 440 890 480 960 460 1080 Z" fill="#f43f5e" opacity="0.78" />
+  <path d="M 60 1080 C 70 960 130 920 165 965 C 200 910 250 960 245 1080 Z" fill="#fb923c" opacity="0.82" />
+
+  <g fill="none" stroke="#14b8a6" stroke-width="18" stroke-linecap="round" opacity="0.72">
+    <path d="M 1810 1080 Q 1860 870 1785 680 T 1825 400" />
+    <path d="M 1730 1080 Q 1680 910 1740 750 T 1705 520" stroke="#2dd4bf" stroke-width="14" />
+  </g>
+  <path d="M 1470 1080 C 1460 940 1530 860 1580 920 C 1610 830 1690 855 1700 955 C 1745 910 1790 970 1770 1080 Z" fill="#ec4899" opacity="0.75" />
+
+  <g transform="translate(1280,940)" opacity="0.9">
+    <ellipse cx="0" cy="30" rx="68" ry="28" fill="#a855f7" />
+    <circle cx="0" cy="14" r="18" fill="#fef9c3" />
+    <circle cx="0" cy="14" r="32" fill="#fef08a" opacity="0.3" />
+  </g>
+
+  <circle cx="260" cy="640" r="28" fill="url(#reefBubble)" stroke="#bae6fd" stroke-width="1.5" />
+  <circle cx="310" cy="490" r="16" fill="url(#reefBubble)" stroke="#bae6fd" stroke-width="1.2" />
+  <circle cx="240" cy="360" r="22" fill="url(#reefBubble)" stroke="#bae6fd" stroke-width="1.5" />
+  <circle cx="1640" cy="610" r="30" fill="url(#reefBubble)" stroke="#bae6fd" stroke-width="1.5" />
+  <circle cx="1590" cy="450" r="18" fill="url(#reefBubble)" stroke="#bae6fd" stroke-width="1.2" />
+  <circle cx="1670" cy="320" r="24" fill="url(#reefBubble)" stroke="#bae6fd" stroke-width="1.5" />
+</svg>

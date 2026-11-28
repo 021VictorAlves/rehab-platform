@@ -29,6 +29,7 @@ export class PromptBuilder {
       '3. Dificuldade baixa para sessões curtas (ex: 5 min): objetivo moderado (ex: 20 repetições ou chutes/estrelas).',
       '4. Dificuldade média/alta ou maior duração: aumentar o objetivo proporcionalmente (ex: 30 a 50 repetições).',
       '5. Paciente com Parkinson: priorizar movimentos bilaterais ("both_arms_up", "open_arms" ou chutes alternados "both_feet_kick") para combater freezing da marcha, rigidez e bradicinesia.',
+      '6. Regra obrigatória para jogos de pontuação com uma mão: quando o alvo pontuar com apenas uma mão por vez (unilateral ou alternado D/E), NÃO instrua nem exija manter a outra mão levantada; o membro que não está pontuando permanece livre/abaixado.',
       '',
       'REGRA CRÍTICA DE FORMATO:',
       'Responda ESTRITAMENTE em formato JSON válido, sem texto explicativo adicional, sem markdown fora do JSON.',

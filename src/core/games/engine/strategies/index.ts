@@ -1,66 +1,225 @@
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { LateralidadeService } from '../../../motion/LateralidadeService';
+import type { CalibratedLimbPoint } from '../../../motion/LateralidadeService';
+import { RomCalibrationService } from '../../../motion/RomCalibrationService';
+import { PatientProfileService } from '../../../patients/PatientProfileService';
 import type {
   CompletionStrategy,
   DynamicTarget,
   GameSpecification,
   MovementRuleStrategy,
+  MovementValidationResult,
   RuntimeMetrics,
   ScoreResult,
   ScoringStrategy,
+  SpawnContext,
   TargetHitEvent,
   TargetSpawnStrategy,
+  TraceWaypoint,
 } from '../types';
+
+function clampVal(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
 
 // =========================================================================
 // 1. STRATEGY: Geração de Alvos Adaptativos à Biomecânica dos Movimentos
 // =========================================================================
 
 export class AdaptiveQuadrantSpawnStrategy implements TargetSpawnStrategy {
+  private spawnCounter = 0;
+
   public spawn(
     spec: GameSpecification,
     existingTargets: DynamicTarget[],
-    timestamp: number
+    timestamp: number,
+    context?: SpawnContext
   ): DynamicTarget {
-    const movements = spec.movements || [];
-    const isStandingOrLower =
-      spec.posture === 'standing' ||
-      spec.posture === 'em_pe' ||
+    const movements = (spec.movements || []).map((m) => m.toLowerCase());
+
+    const explicitlyUpper =
+      spec.bodySegment === 'upper_limbs' ||
+      spec.bodySegment === 'bracos' ||
+      movements.some((m) => m.includes('arm') || m.includes('hand') || m.includes('braco') || m.includes('mao'));
+
+    const explicitlyLower =
       spec.bodySegment === 'lower_limbs' ||
       spec.bodySegment === 'pernas' ||
-      spec.targetType === 'soccer' ||
-      movements.some((m) =>
-        m.includes('foot') || m.includes('kick') || m.includes('leg') || m.includes('chute') || m.includes('pe')
+      movements.some(
+        (m) =>
+          m.includes('foot') ||
+          m.includes('feet') ||
+          m.includes('kick') ||
+          m.includes('leg') ||
+          m.includes('chute') ||
+          m.includes('pe_') ||
+          m.endsWith('_pe')
       );
 
-    const isRightLimb = movements.some((m) => m.includes('right') || m.includes('direito'));
-    const isLeftLimb = movements.some((m) => m.includes('left') || m.includes('esquerdo'));
+    // Só classifica como membros inferiores se explicitamente for pernas/pés ou em pé sem ser exercício de braços
+    const isLowerLimb =
+      explicitlyLower ||
+      ((spec.posture === 'standing' || spec.posture === 'em_pe') && !explicitlyUpper);
+
+    const hasRight = movements.some((m) => m.includes('right') || m.includes('direit'));
+    const hasLeft = movements.some((m) => m.includes('left') || m.includes('esquerd'));
+    const hasBothOnly =
+      !hasRight &&
+      !hasLeft &&
+      movements.some((m) => m.includes('both') || m.includes('ambos') || m.includes('bilateral'));
 
     let targetLimb: 'right' | 'left' | 'both' = 'both';
 
-    if (isRightLimb && !isLeftLimb) {
+    if (hasRight && !hasLeft) {
       targetLimb = 'right';
-    } else if (isLeftLimb && !isRightLimb) {
+    } else if (hasLeft && !hasRight) {
       targetLimb = 'left';
+    } else if (hasBothOnly) {
+      targetLimb = 'both';
     } else {
-      // Se bilateral, alterna lados baseado no número de alvos existentes
-      targetLimb = existingTargets.length % 2 === 0 ? 'right' : 'left';
+      // Bilateral com lados explícitos (ex: ['right_arm_up', 'left_arm_up']): alterna rigorosamente Direita / Esquerda
+      targetLimb = this.spawnCounter % 2 === 0 ? 'right' : 'left';
+    }
+    this.spawnCounter += 1;
+
+    const lateralidade = LateralidadeService.getInstance();
+    let bounds =
+      context?.romBoundsOverride ??
+      lateralidade.getBodyRelativeTargetBounds(
+        targetLimb,
+        isLowerLimb,
+        context?.landmarks
+      );
+
+    if (!context?.romBoundsOverride) {
+      const exp = context?.ddaBoundsExpansion ?? 0;
+      if (!isLowerLimb) {
+        const activePatientId = PatientProfileService.getInstance().getActivePatientId();
+        bounds = RomCalibrationService.getInstance().applyToBounds(
+          bounds,
+          targetLimb,
+          activePatientId,
+          exp
+        );
+      } else if (exp !== 0) {
+        let minX = clampVal(bounds.minX - exp, 0.12, 0.74);
+        let maxX = clampVal(bounds.maxX + exp, 0.26, 0.88);
+        if (maxX - minX < 0.14) {
+          const cx = (minX + maxX) / 2;
+          minX = clampVal(cx - 0.07, 0.12, 0.74);
+          maxX = minX + 0.14;
+        }
+        let minY = clampVal(bounds.minY - exp * 0.7, 0.14, 0.70);
+        let maxY = clampVal(bounds.maxY + exp * 0.7, 0.28, 0.84);
+        if (maxY - minY < 0.14) {
+          const cy = (minY + maxY) / 2;
+          minY = clampVal(cy - 0.07, 0.14, 0.70);
+          maxY = minY + 0.14;
+        }
+        bounds = { minX, maxX, minY, maxY };
+      }
     }
 
-    // Obtém os limites espaciais calibrados para modo espelho e orientação da câmera
-    const lateralidade = LateralidadeService.getInstance();
-    const bounds = lateralidade.getTargetBounds(targetLimb, isStandingOrLower);
-
-    const x = bounds.minX + Math.random() * (bounds.maxX - bounds.minX);
-    const y = bounds.minY + Math.random() * (bounds.maxY - bounds.minY);
-    // Para jogos de futebol/chute, bola tem raio ligeiramente mais confortável
     const baseRadius = spec.targetType === 'soccer' ? 0.08 : 0.065;
-    const radius = spec.difficulty === 'hard' ? baseRadius * 0.8 : spec.difficulty === 'easy' ? baseRadius * 1.2 : baseRadius;
+    const diffMult =
+      spec.difficulty === 'hard' ? 0.8 : spec.difficulty === 'easy' ? 1.2 : 1.0;
+    const ddaMult =
+      typeof context?.ddaRadiusMultiplier === 'number' && Number.isFinite(context.ddaRadiusMultiplier)
+        ? clampVal(context.ddaRadiusMultiplier, 0.72, 1.3)
+        : 1.0;
+    const radius = baseRadius * diffMult * ddaMult;
+
+    const effectiveMargin =
+      typeof spec.margin === 'number' && Number.isFinite(spec.margin)
+        ? spec.margin
+        : lateralidade.getCalibration().marginTolerance;
+    const avoidLimbs = context?.avoidLimbs ?? [];
+    const lastHit = context?.lastHitPoint ?? null;
+    const minLimbSafeDist = radius + 0.032 + effectiveMargin + 0.14;
+    const minLastHitDist = 0.2;
+    const minExistingDist = radius * 2.4;
+
+    let chosenX = bounds.minX + Math.random() * (bounds.maxX - bounds.minX);
+    let chosenY = bounds.minY + Math.random() * (bounds.maxY - bounds.minY);
+    let bestFallbackScore = -Infinity;
+
+    for (let attempt = 0; attempt < 28; attempt++) {
+      const cx = bounds.minX + Math.random() * (bounds.maxX - bounds.minX);
+      const cy = bounds.minY + Math.random() * (bounds.maxY - bounds.minY);
+
+      let minLimbDist = Infinity;
+      for (const pt of avoidLimbs) {
+        const d = Math.hypot(cx - pt.x, cy - pt.y);
+        if (d < minLimbDist) minLimbDist = d;
+      }
+
+      const lastHitDist = lastHit ? Math.hypot(cx - lastHit.x, cy - lastHit.y) : Infinity;
+
+      let minExistingTargetDist = Infinity;
+      for (const existing of existingTargets) {
+        if (!existing.active) continue;
+        const d = Math.hypot(cx - existing.x, cy - existing.y);
+        if (d < minExistingTargetDist) minExistingTargetDist = d;
+      }
+
+      if (
+        minLimbDist >= minLimbSafeDist &&
+        lastHitDist >= minLastHitDist &&
+        minExistingTargetDist >= minExistingDist
+      ) {
+        chosenX = cx;
+        chosenY = cy;
+        bestFallbackScore = Infinity;
+        break;
+      }
+
+      const clearanceScore = Math.min(minLimbDist, lastHitDist, minExistingTargetDist);
+      if (clearanceScore > bestFallbackScore) {
+        bestFallbackScore = clearanceScore;
+        chosenX = cx;
+        chosenY = cy;
+      }
+    }
+
+    // Se ainda assim o alvo surgiu próximo/sobreposto a algum membro (ex: paciente com braços muito abertos),
+    // ativa trava anti-camping até que todos os membros se afastem do alvo.
+    const immediateOverlapLimit = radius + 0.032 + effectiveMargin + 0.035;
+    const spawnedInsideLimb = avoidLimbs.some(
+      (pt) => Math.hypot(chosenX - pt.x, chosenY - pt.y) <= immediateOverlapLimit
+    );
+
+    const spawnGraceMs = spec.spawnGraceMs ?? 450;
+    const mechanic = spec.mechanic ?? 'reach';
+    const spawnIdx = context?.spawnIndex ?? Math.max(0, this.spawnCounter - 1);
+    const isNoGo = mechanic === 'go_nogo' && spawnIdx > 0 && spawnIdx % 3 === 2;
+
+    let traceWaypoints: TraceWaypoint[] | undefined;
+    if (mechanic === 'trace') {
+      const spanX = bounds.maxX - bounds.minX;
+      const spanY = bounds.maxY - bounds.minY;
+      const midX = (bounds.minX + bounds.maxX) / 2;
+      const midY = (bounds.minY + bounds.maxY) / 2;
+      const stepX = (chosenX <= midX ? 1 : -1) * Math.max(0.08, Math.min(0.14, spanX * 0.45));
+      const stepY = (chosenY <= midY ? 1 : -1) * Math.max(0.06, Math.min(0.11, spanY * 0.45));
+
+      const wp0: TraceWaypoint = { x: chosenX, y: chosenY, reached: false };
+      const wp1: TraceWaypoint = {
+        x: clampVal(chosenX + stepX, bounds.minX, bounds.maxX),
+        y: clampVal(chosenY + stepY, bounds.minY, bounds.maxY),
+        reached: false,
+      };
+      const wp2: TraceWaypoint = {
+        x: clampVal(chosenX + stepX * 1.7, bounds.minX, bounds.maxX),
+        y: clampVal(chosenY + stepY * 0.25, bounds.minY, bounds.maxY),
+        reached: false,
+      };
+      traceWaypoints = [wp0, wp1, wp2];
+    }
 
     return {
       id: `target_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      x,
-      y,
+      x: chosenX,
+      y: chosenY,
       radius,
       type: spec.targetType || 'star',
       points: 10,
@@ -68,164 +227,212 @@ export class AdaptiveQuadrantSpawnStrategy implements TargetSpawnStrategy {
       active: true,
       pulsePhase: 0,
       targetLimb,
+      targetSegment: isLowerLimb ? 'lower' : 'upper',
+      wrongHitFlash: 0,
+      armedAt: timestamp + spawnGraceMs,
+      blockedUntilCleared: spawnedInsideLimb,
+      hitConfirmFrames: 0,
+      mechanic,
+      ...(mechanic === 'hold'
+        ? {
+            holdDurationMs: spec.holdDurationMs ?? 1800,
+            holdAccumulatedMs: 0,
+            holdProgress: 0,
+          }
+        : {}),
+      ...(isNoGo
+        ? {
+            isNoGo: true,
+            expiresAt: timestamp + 2600,
+          }
+        : {}),
+      ...(traceWaypoints ? { traceWaypoints } : {}),
     };
   }
 }
 
 // =========================================================================
-// 2. STRATEGY: Validação de Movimento com MediaPipe Pose
+// 2. STRATEGY: Validação Estrita de Lateralidade e Segmento (MediaPipe Pose)
 // =========================================================================
 
 export class LimbAwareMovementRuleStrategy implements MovementRuleStrategy {
   private minConfidence: number;
 
-  constructor(minConfidence = 0.35) {
+  constructor(minConfidence = 0.45) {
     this.minConfidence = minConfidence;
+  }
+
+  private checkPointCollision(
+    limb: CalibratedLimbPoint | null,
+    target: DynamicTarget,
+    threshold: number
+  ): { point: { x: number; y: number }; distance: number } | null {
+    if (!limb) return null;
+
+    // Restringe a checagem a centroide da palma/pé + punho/tornozelo + indicador/ponta do pé
+    // (descarta polegar/mínimo/calcanhar que costumam ter ruído lateral amplo)
+    const points = [{ x: limb.x, y: limb.y }, ...limb.keyPoints.slice(0, 2)];
+    let bestPoint: { x: number; y: number } | null = null;
+    let bestDist = Infinity;
+
+    for (const pt of points) {
+      const dist = Math.hypot(pt.x - target.x, pt.y - target.y);
+      if (dist <= threshold && dist < bestDist) {
+        bestDist = dist;
+        bestPoint = pt;
+      }
+    }
+
+    return bestPoint ? { point: bestPoint, distance: bestDist } : null;
   }
 
   public validate(
     target: DynamicTarget,
     landmarks: NormalizedLandmark[],
     collisionMargin: number
-  ): {
-    hasHit: boolean;
-    hitPoint?: { x: number; y: number };
-    handType?: 'left_hand' | 'right_hand' | 'left_foot' | 'right_foot' | string;
-    isCorrectLimb: boolean;
-  } {
-    if (!target.active || landmarks.length < 21) {
-      return { hasHit: false, isCorrectLimb: false };
+  ): MovementValidationResult {
+    if (!target.active || !landmarks || landmarks.length < 21) {
+      return { hasHit: false, isCorrectLimb: false, wrongLimbHit: false };
     }
 
     const lateralidade = LateralidadeService.getInstance();
     const calib = lateralidade.getCalibration();
-    const indices = lateralidade.getEffectiveIndices();
+    const effectiveMinConf = Math.max(this.minConfidence, calib.minLandmarkConfidence ?? 0.45);
+    const effectiveMargin =
+      Number.isFinite(collisionMargin) && collisionMargin >= 0
+        ? collisionMargin
+        : calib.marginTolerance;
+    const collisionThreshold = target.radius + 0.032 + effectiveMargin;
 
-    const effectiveMargin = collisionMargin > 0 ? collisionMargin : calib.marginTolerance;
-    const collisionThreshold = target.radius + 0.045 + effectiveMargin;
+    // Determina se o alvo pertence a membros inferiores (pés) ou superiores (mãos)
+    const isLowerTarget =
+      target.targetSegment === 'lower' ||
+      (target.targetSegment !== 'upper' && (target.y >= 0.58 || target.type === 'soccer'));
 
-    // Se o alvo estiver na parte inferior da tela (y >= 0.52) ou for bola de futebol, prioriza pés/chutes
-    const isLowerFieldTarget = target.y >= 0.52 || target.type === 'soccer';
+    const requiredSide = target.targetLimb ?? 'both';
 
-    // Helper: Checar Pé Direito
-    const checkRightFoot = () => {
-      if (landmarks.length < 33) return null;
-      const rAnkle = landmarks[indices.rightAnkle];
-      const rFoot = landmarks[indices.rightFootIndex];
-      if (rAnkle && (rAnkle.visibility ?? 1.0) >= this.minConfidence) {
-        const fx = rFoot && (rFoot.visibility ?? 1.0) >= this.minConfidence ? (rAnkle.x + rFoot.x) / 2 : rAnkle.x;
-        const fy = rFoot && (rFoot.visibility ?? 1.0) >= this.minConfidence ? (rAnkle.y + rFoot.y) / 2 : rAnkle.y;
-        const dx = fx - target.x;
-        const dy = fy - target.y;
-        if (Math.sqrt(dx * dx + dy * dy) <= collisionThreshold) {
-          const isCorrectLimb = target.targetLimb === 'right' || target.targetLimb === 'both';
-          return {
-            hasHit: true,
-            hitPoint: { x: fx, y: fy },
-            handType: 'right_foot',
-            isCorrectLimb,
-          };
-        }
+    const rightHand = lateralidade.getHandPoint(landmarks, 'right', effectiveMinConf);
+    const leftHand = lateralidade.getHandPoint(landmarks, 'left', effectiveMinConf);
+    const rightFoot = landmarks.length >= 33 ? lateralidade.getFootPoint(landmarks, 'right', effectiveMinConf) : null;
+    const leftFoot = landmarks.length >= 33 ? lateralidade.getFootPoint(landmarks, 'left', effectiveMinConf) : null;
+
+    const primaryRight = isLowerTarget ? rightFoot : rightHand;
+    const primaryLeft = isLowerTarget ? leftFoot : leftHand;
+    const rightType = isLowerTarget ? 'right_foot' : 'right_hand';
+    const leftType = isLowerTarget ? 'left_foot' : 'left_hand';
+
+    const rightHit = this.checkPointCollision(primaryRight, target, collisionThreshold);
+    const leftHit = this.checkPointCollision(primaryLeft, target, collisionThreshold);
+
+    // -------------------------------------------------------------------------
+    // REGRA ESTRITA DE EXCLUSIVIDADE LATERAL:
+    // Verifica o membro proibido PRIMEIRO! Se o membro errado tocar o alvo,
+    // a pontuação é BLOQUEADA mesmo que a mão correta também encoste na borda.
+    // -------------------------------------------------------------------------
+    if (requiredSide === 'right') {
+      if (leftHit) {
+        return {
+          hasHit: false,
+          hitPoint: leftHit.point,
+          distance: leftHit.distance,
+          handType: leftType,
+          isCorrectLimb: false,
+          wrongLimbHit: true,
+          expectedLimbLabel: isLowerTarget ? 'PÉ DIREITO' : 'MÃO DIREITA',
+        };
       }
-      return null;
-    };
-
-    // Helper: Checar Pé Esquerdo
-    const checkLeftFoot = () => {
-      if (landmarks.length < 33) return null;
-      const lAnkle = landmarks[indices.leftAnkle];
-      const lFoot = landmarks[indices.leftFootIndex];
-      if (lAnkle && (lAnkle.visibility ?? 1.0) >= this.minConfidence) {
-        const fx = lFoot && (lFoot.visibility ?? 1.0) >= this.minConfidence ? (lAnkle.x + lFoot.x) / 2 : lAnkle.x;
-        const fy = lFoot && (lFoot.visibility ?? 1.0) >= this.minConfidence ? (lAnkle.y + lFoot.y) / 2 : lAnkle.y;
-        const dx = fx - target.x;
-        const dy = fy - target.y;
-        if (Math.sqrt(dx * dx + dy * dy) <= collisionThreshold) {
-          const isCorrectLimb = target.targetLimb === 'left' || target.targetLimb === 'both';
-          return {
-            hasHit: true,
-            hitPoint: { x: fx, y: fy },
-            handType: 'left_foot',
-            isCorrectLimb,
-          };
-        }
+      if (rightHit) {
+        return {
+          hasHit: true,
+          hitPoint: rightHit.point,
+          distance: rightHit.distance,
+          handType: rightType,
+          isCorrectLimb: true,
+          wrongLimbHit: false,
+        };
       }
-      return null;
-    };
-
-    // Helper: Checar Mão Direita
-    const checkRightHand = () => {
-      const rWrist = landmarks[indices.rightWrist];
-      const rIndex = landmarks[indices.rightIndex];
-      if (rWrist && (rWrist.visibility ?? 1.0) >= this.minConfidence) {
-        const rx = rIndex && (rIndex.visibility ?? 1.0) >= this.minConfidence ? (rWrist.x + rIndex.x) / 2 : rWrist.x;
-        const ry = rIndex && (rIndex.visibility ?? 1.0) >= this.minConfidence ? (rWrist.y + rIndex.y) / 2 : rWrist.y;
-        const dx = rx - target.x;
-        const dy = ry - target.y;
-        if (Math.sqrt(dx * dx + dy * dy) <= collisionThreshold) {
-          const isCorrectLimb = target.targetLimb === 'right' || target.targetLimb === 'both';
-          return {
-            hasHit: true,
-            hitPoint: { x: rx, y: ry },
-            handType: 'right_hand',
-            isCorrectLimb,
-          };
-        }
+    } else if (requiredSide === 'left') {
+      if (rightHit) {
+        return {
+          hasHit: false,
+          hitPoint: rightHit.point,
+          distance: rightHit.distance,
+          handType: rightType,
+          isCorrectLimb: false,
+          wrongLimbHit: true,
+          expectedLimbLabel: isLowerTarget ? 'PÉ ESQUERDO' : 'MÃO ESQUERDA',
+        };
       }
-      return null;
-    };
-
-    // Helper: Checar Mão Esquerda
-    const checkLeftHand = () => {
-      const lWrist = landmarks[indices.leftWrist];
-      const lIndex = landmarks[indices.leftIndex];
-      if (lWrist && (lWrist.visibility ?? 1.0) >= this.minConfidence) {
-        const lx = lIndex && (lIndex.visibility ?? 1.0) >= this.minConfidence ? (lWrist.x + lIndex.x) / 2 : lWrist.x;
-        const ly = lIndex && (lIndex.visibility ?? 1.0) >= this.minConfidence ? (lWrist.y + lIndex.y) / 2 : lWrist.y;
-        const dx = lx - target.x;
-        const dy = ly - target.y;
-        if (Math.sqrt(dx * dx + dy * dy) <= collisionThreshold) {
-          const isCorrectLimb = target.targetLimb === 'left' || target.targetLimb === 'both';
-          return {
-            hasHit: true,
-            hitPoint: { x: lx, y: ly },
-            handType: 'left_hand',
-            isCorrectLimb,
-          };
-        }
+      if (leftHit) {
+        return {
+          hasHit: true,
+          hitPoint: leftHit.point,
+          distance: leftHit.distance,
+          handType: leftType,
+          isCorrectLimb: true,
+          wrongLimbHit: false,
+        };
       }
-      return null;
-    };
-
-    // Se o alvo for inferior (futebol/pés), prioriza os pés primeiro
-    if (isLowerFieldTarget) {
-      const footRightHit = checkRightFoot();
-      if (footRightHit) return footRightHit;
-
-      const footLeftHit = checkLeftFoot();
-      if (footLeftHit) return footLeftHit;
-
-      const handRightHit = checkRightHand();
-      if (handRightHit) return handRightHit;
-
-      const handLeftHit = checkLeftHand();
-      if (handLeftHit) return handLeftHit;
     } else {
-      // Se for alvo superior (braços/sentado), prioriza mãos primeiro
-      const handRightHit = checkRightHand();
-      if (handRightHit) return handRightHit;
-
-      const handLeftHit = checkLeftHand();
-      if (handLeftHit) return handLeftHit;
-
-      const footRightHit = checkRightFoot();
-      if (footRightHit) return footRightHit;
-
-      const footLeftHit = checkLeftFoot();
-      if (footLeftHit) return footLeftHit;
+      // Alvo bilateral ('both'): pontua com o membro mais próximo caso ambos encostem
+      if (rightHit && leftHit) {
+        const useRight = rightHit.distance <= leftHit.distance;
+        const chosen = useRight ? rightHit : leftHit;
+        return {
+          hasHit: true,
+          hitPoint: chosen.point,
+          distance: chosen.distance,
+          handType: useRight ? rightType : leftType,
+          isCorrectLimb: true,
+          wrongLimbHit: false,
+        };
+      }
+      if (rightHit) {
+        return {
+          hasHit: true,
+          hitPoint: rightHit.point,
+          distance: rightHit.distance,
+          handType: rightType,
+          isCorrectLimb: true,
+          wrongLimbHit: false,
+        };
+      }
+      if (leftHit) {
+        return {
+          hasHit: true,
+          hitPoint: leftHit.point,
+          distance: leftHit.distance,
+          handType: leftType,
+          isCorrectLimb: true,
+          wrongLimbHit: false,
+        };
+      }
     }
 
-    return { hasHit: false, isCorrectLimb: false };
+    // Verifica se o paciente tentou usar o segmento errado (ex: usar a mão em jogo de chute com os pés)
+    if (isLowerTarget) {
+      const wrongHandRight = this.checkPointCollision(rightHand, target, collisionThreshold * 0.85);
+      const wrongHandLeft = this.checkPointCollision(leftHand, target, collisionThreshold * 0.85);
+      const wrongHit = wrongHandRight ?? wrongHandLeft;
+      if (wrongHit) {
+        return {
+          hasHit: false,
+          hitPoint: wrongHit.point,
+          distance: wrongHit.distance,
+          handType: wrongHandRight ? 'right_hand' : 'left_hand',
+          isCorrectLimb: false,
+          wrongLimbHit: true,
+          expectedLimbLabel:
+            requiredSide === 'right'
+              ? 'PÉ DIREITO'
+              : requiredSide === 'left'
+                ? 'PÉ ESQUERDO'
+                : 'OS PÉS',
+        };
+      }
+    }
+
+    return { hasHit: false, isCorrectLimb: false, wrongLimbHit: false };
   }
 }
 
@@ -242,21 +449,28 @@ export class ComboNeuroScoringStrategy implements ScoringStrategy {
     currentCombo: number,
     lastHitTime: number
   ): ScoreResult {
+    // Segurança adicional: nunca pontua se o evento não for do membro correto
+    if (!event.isCorrectLimb) {
+      return {
+        pointsAdded: 0,
+        totalScore: currentScore,
+        comboCount: 0,
+        multiplier: 1.0,
+      };
+    }
+
     let nextCombo = 1;
     if (lastHitTime > 0 && event.timestamp - lastHitTime <= this.comboTimeoutMs) {
       nextCombo = currentCombo + 1;
     }
 
-    // Multiplicador de combo
     let multiplier = 1.0;
     if (nextCombo >= 8) multiplier = 2.5;
     else if (nextCombo >= 5) multiplier = 2.0;
     else if (nextCombo >= 3) multiplier = 1.5;
 
-    // Bônus se usou o membro prescrito correto
-    const limbBonus = event.isCorrectLimb ? 5 : 0;
+    const limbBonus = 5;
 
-    // Bônus de velocidade de reação motora
     let speedBonus = 0;
     if (event.reactionTimeMs <= 1800) speedBonus = 8;
     else if (event.reactionTimeMs <= 2800) speedBonus = 4;

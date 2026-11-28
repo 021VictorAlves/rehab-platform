@@ -1,3 +1,5 @@
+import type { ReachHeatmapGrid } from '../tracking/BiomechanicsSessionCollector';
+
 export interface ClinicalReportData {
   // Identificação do Paciente & Sessão
   patientName: string;
@@ -36,7 +38,17 @@ export interface ClinicalReportData {
   bradykinesiaIndex: number;          // 0 a 100% (Agilidade e velocidade de pico)
   tremorStabilityScore: number;       // 0 a 100% (Estabilidade e controle de tremor 4-6 Hz)
   motorFatigueResistance: number;     // 0 a 100% (Resistência à fadigabilidade central)
-  estimatedShoulderElevationDeg: number; // Amplitude estimada em graus (ex: 75° a 140°)
+  estimatedShoulderElevationDeg: number; // Amplitude em graus (real MediaPipe quando disponível)
+
+  // Telemetria Biomecânica Real (MediaPipe Pose 3D/2D)
+  isBiomechanicsMeasured?: boolean;
+  trunkCompensationRate?: number;
+  maxTrunkTiltDeg?: number;
+  pathEfficiencyIndex?: number;
+  averageAngularVelocityDegPerSec?: number;
+  peakAngularVelocityDegPerSec?: number;
+  peakKneeFlexionDeg?: number;
+  reachHeatmap?: ReachHeatmapGrid;
 
   // Movimentos Posturais Detectados Complementares
   movementsList?: Array<{ name: string; count: number }>;

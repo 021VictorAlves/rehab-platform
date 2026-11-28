@@ -19,6 +19,8 @@ export class ScoreSystem {
 
   private gameStartTime: number = 0;
   private gameEndTime: number = 0;
+  private pausedAt: number = 0;
+  private totalPausedMs: number = 0;
 
   constructor() {
     this.reset();
@@ -26,6 +28,21 @@ export class ScoreSystem {
 
   public start(startTime = performance.now()): void {
     this.gameStartTime = startTime;
+    this.pausedAt = 0;
+    this.totalPausedMs = 0;
+  }
+
+  public pause(now = performance.now()): void {
+    if (this.pausedAt === 0 && this.gameEndTime === 0) {
+      this.pausedAt = now;
+    }
+  }
+
+  public resume(now = performance.now()): void {
+    if (this.pausedAt > 0) {
+      this.totalPausedMs += Math.max(0, now - this.pausedAt);
+      this.pausedAt = 0;
+    }
   }
 
   public reset(startTime = performance.now()): void {
@@ -42,6 +59,8 @@ export class ScoreSystem {
     this.fastestHitMs = Infinity;
     this.gameStartTime = startTime;
     this.gameEndTime = 0;
+    this.pausedAt = 0;
+    this.totalPausedMs = 0;
   }
 
   /**
@@ -124,8 +143,13 @@ export class ScoreSystem {
   }
 
   public getMetrics(currentTime = performance.now()): GameMetrics {
-    const endTime = this.gameEndTime > 0 ? this.gameEndTime : currentTime;
-    const elapsedMs = Math.max(0, Math.round(endTime - this.gameStartTime));
+    const effectiveEnd =
+      this.gameEndTime > 0
+        ? this.gameEndTime
+        : this.pausedAt > 0
+          ? this.pausedAt
+          : currentTime;
+    const elapsedMs = Math.max(0, Math.round(effectiveEnd - this.gameStartTime - this.totalPausedMs));
     const elapsedSeconds = Math.round((elapsedMs / 1000) * 10) / 10;
 
     const totalReaction = this.reactionTimes.reduce((acc, t) => acc + t, 0);
@@ -150,6 +174,10 @@ export class ScoreSystem {
   }
 
   public finish(endTime = performance.now()): void {
+    if (this.pausedAt > 0) {
+      this.totalPausedMs += Math.max(0, endTime - this.pausedAt);
+      this.pausedAt = 0;
+    }
     this.gameEndTime = endTime;
   }
 }

@@ -4,3 +4,4 @@ export * from './ControlesInferioresJogo';
 export * from './PainelLateralMetricas';
 export * from './ModalConclusaoJogo';
 export * from './ValidacaoLateralidadeModal';
+export * from './RomCalibrationModal';

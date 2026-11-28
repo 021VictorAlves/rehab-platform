@@ -187,12 +187,68 @@ describe('Reach Stars Minigame', () => {
       const landmarks: NormalizedLandmark[] = Array(33).fill({ x: 0, y: 0, z: 0, visibility: 0 });
       landmarks[16] = { x: initialStar.x, y: initialStar.y, z: 0, visibility: 0.95 };
 
-      const snapshot = engine.update(landmarks, 1050);
+      // Dentro dos 450ms de carência não deve pontuar antecipadamente
+      const preArmSnapshot = engine.update(landmarks, 1050);
+      expect(preArmSnapshot.metrics.score).toBe(0);
 
-      expect(onScoreEvent).toHaveBeenCalled();
+      // Após 450ms de carência, exige 2 frames consecutivos para confirmar
+      const frame1 = engine.update(landmarks, 1460);
+      expect(frame1.metrics.score).toBe(0);
+
+      const snapshot = engine.update(landmarks, 1480);
+
+      expect(onScoreEvent).toHaveBeenCalledTimes(1);
       expect(snapshot.metrics.score).toBeGreaterThan(0);
       expect(snapshot.particlesCount).toBeGreaterThan(0);
       expect(snapshot.shockwavesCount).toBeGreaterThan(0);
+    });
+
+    it('deve bloquear múltiplas estrelas no mesmo frame, respeitar cooldown pós-acerto e exclusividade de mão', () => {
+      const onWrongHandAttempt = vi.fn();
+      const onScoreEvent = vi.fn();
+      const engine = new GameEngine({
+        targetLimbMode: 'left',
+        maxSimultaneousStars: 2,
+        collisionMargin: 0.025,
+        onScoreEvent,
+        onWrongHandAttempt,
+      });
+
+      engine.start(1000);
+      const [starA, starB] = engine.getStars();
+      expect(starA.targetLimb).toBe('left');
+      expect(starB.targetLimb).toBe('left');
+
+      // Ambas as mãos (esquerda e direita) em cima da starA -> BLOQUEADO por exclusividade estrita!
+      const bothHandsOnA: NormalizedLandmark[] = Array(33).fill({ x: 0.95, y: 0.95, z: 0, visibility: 0 });
+      bothHandsOnA[15] = { x: starA.x, y: starA.y, z: 0, visibility: 0.95 };
+      bothHandsOnA[16] = { x: starA.x + 0.06, y: starA.y, z: 0, visibility: 0.95 };
+
+      engine.update(bothHandsOnA, 1500);
+      engine.update(bothHandsOnA, 1520);
+      expect(onScoreEvent).not.toHaveBeenCalled();
+      expect(onWrongHandAttempt).toHaveBeenCalled();
+
+      // Somente mão esquerda coleta starA após 2 frames válidos
+      const onlyLeftOnA: NormalizedLandmark[] = Array(33).fill({ x: 0.1, y: 0.9, z: 0, visibility: 0 });
+      onlyLeftOnA[15] = { x: starA.x, y: starA.y, z: 0, visibility: 0.95 };
+      onlyLeftOnA[16] = { x: 0.1, y: 0.9, z: 0, visibility: 0.95 };
+      engine.update(onlyLeftOnA, 1600);
+      engine.update(onlyLeftOnA, 1620);
+      expect(onScoreEvent).toHaveBeenCalledTimes(1);
+
+      // Tentativa imediata em starB dentro do cooldown de 450ms (< 2070ms) é bloqueada
+      const onlyLeftOnB: NormalizedLandmark[] = Array(33).fill({ x: 0.1, y: 0.9, z: 0, visibility: 0 });
+      onlyLeftOnB[15] = { x: starB.x, y: starB.y, z: 0, visibility: 0.95 };
+      onlyLeftOnB[16] = { x: 0.1, y: 0.9, z: 0, visibility: 0.95 };
+      engine.update(onlyLeftOnB, 1800);
+      engine.update(onlyLeftOnB, 1820);
+      expect(onScoreEvent).toHaveBeenCalledTimes(1);
+
+      // Somente após o cooldown global (>= 1620 + 450 = 2070ms) coleta starB em 2 frames
+      engine.update(onlyLeftOnB, 2100);
+      engine.update(onlyLeftOnB, 2120);
+      expect(onScoreEvent).toHaveBeenCalledTimes(2);
     });
 
     it('deve permitir alterar a margem configurável em tempo de execução', () => {

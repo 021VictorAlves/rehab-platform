@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <linearGradient id="orchSkyR" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="45%" stop-color="#7dd3fc" />
+      <stop offset="80%" stop-color="#e0f2fe" />
+      <stop offset="100%" stop-color="#fef9c3" />
+    </linearGradient>
+    <radialGradient id="orchSunR" cx="24%" cy="18%" r="36%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="28%" stop-color="#fef08a" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="hillBackR" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#86efac" />
+      <stop offset="100%" stop-color="#22c55e" />
+    </linearGradient>
+    <linearGradient id="hillFrontR" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4ade80" />
+      <stop offset="100%" stop-color="#15803d" />
+    </linearGradient>
+    <linearGradient id="canopyRichR" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4ade80" />
+      <stop offset="55%" stop-color="#16a34a" />
+      <stop offset="100%" stop-color="#14532d" />
+    </linearGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#orchSkyR)" />
+  <rect width="1920" height="1080" fill="url(#orchSunR)" />
+  <circle cx="460" cy="190" r="68" fill="#fef9c3" />
+
+  <g fill="#ffffff" opacity="0.78">
+    <ellipse cx="820" cy="175" rx="145" ry="42" />
+    <ellipse cx="920" cy="162" rx="110" ry="34" />
+    <ellipse cx="220" cy="300" rx="120" ry="32" />
+  </g>
+
+  <path d="M0 640 Q 480 540 980 610 T 1920 570 L 1920 1080 L 0 1080 Z" fill="url(#hillBackR)" />
+  <path d="M0 760 Q 560 670 1160 760 T 1920 710 L 1920 1080 L 0 1080 Z" fill="url(#hillFrontR)" />
+
+  <g stroke="#92400e" fill="#b45309" opacity="0.85">
+    <rect x="0" y="750" width="1920" height="14" />
+    <rect x="0" y="805" width="1920" height="14" />
+    <rect x="140" y="725" width="22" height="135" rx="4" />
+    <rect x="420" y="725" width="22" height="135" rx="4" />
+    <rect x="700" y="725" width="22" height="135" rx="4" />
+    <rect x="980" y="725" width="22" height="135" rx="4" />
+    <rect x="1260" y="725" width="22" height="135" rx="4" />
+    <rect x="1540" y="725" width="22" height="135" rx="4" />
+  </g>
+
+  <path d="M0 890 Q 480 840 960 885 T 1920 855 L 1920 1080 L 0 1080 Z" fill="#14532d" />
+
+  <g transform="translate(1520,860)">
+    <polygon points="0,30 220,30 190,150 30,150" fill="#b45309" stroke="#78350f" stroke-width="5" />
+    <line x1="12" y1="68" x2="208" y2="68" stroke="#78350f" stroke-width="4" />
+    <line x1="22" y1="108" x2="198" y2="108" stroke="#78350f" stroke-width="4" />
+    <circle cx="65" cy="24" r="24" fill="#dc2626" />
+    <circle cx="112" cy="18" r="26" fill="#ef4444" />
+    <circle cx="158" cy="26" r="24" fill="#b91c1c" />
+  </g>
+
+  <!-- Grande macieira enquadrando o quadrante superior direito -->
+  <path d="M 1830 1080 Q 1780 720 1740 430 L 1880 430 Q 1900 720 1920 1080 Z" fill="#78350f" />
+  <path d="M 1770 460 Q 1520 340 1240 240" fill="none" stroke="#78350f" stroke-width="32" stroke-linecap="round" />
+
+  <circle cx="1760" cy="220" r="290" fill="#14532d" opacity="0.85" />
+  <circle cx="1520" cy="170" r="250" fill="url(#canopyRichR)" />
+  <circle cx="1290" cy="130" r="190" fill="url(#canopyRichR)" opacity="0.92" />
+  <circle cx="1840" cy="370" r="230" fill="#15803d" />
+  <circle cx="1640" cy="310" r="185" fill="#22c55e" opacity="0.9" />
+
+  <g opacity="0.72">
+    <circle cx="1360" cy="160" r="20" fill="#ef4444" />
+    <circle cx="1560" cy="220" r="22" fill="#dc2626" />
+    <circle cx="1710" cy="140" r="19" fill="#ef4444" />
+    <circle cx="1690" cy="330" r="21" fill="#dc2626" />
+  </g>
+
+  <circle cx="60" cy="120" r="170" fill="#16a34a" opacity="0.65" />
+</svg>

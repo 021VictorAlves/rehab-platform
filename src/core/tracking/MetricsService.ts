@@ -1,3 +1,4 @@
+import { sanitizeCsvCell } from '../security/mediaValidation';
 import type { ExerciseTrendSummary, SessionRecord } from './types';
 
 const STORAGE_KEY = 'rehab_platform_sessions_v1';
@@ -125,15 +126,15 @@ export class MetricsService {
       for (const rep of session.repetitions) {
         rows.push(
           [
-            session.id,
-            `"${rep.exerciseName}"`,
-            rep.completedAt,
-            rep.repetitionNumber,
-            rep.durationSeconds,
-            rep.amplitude,
-            rep.averageVelocity,
-            rep.peakVelocity,
-            rep.smoothnessScore,
+            sanitizeCsvCell(session.id),
+            sanitizeCsvCell(rep.exerciseName),
+            sanitizeCsvCell(rep.completedAt),
+            sanitizeCsvCell(rep.repetitionNumber),
+            sanitizeCsvCell(rep.durationSeconds),
+            sanitizeCsvCell(rep.amplitude),
+            sanitizeCsvCell(rep.averageVelocity),
+            sanitizeCsvCell(rep.peakVelocity),
+            sanitizeCsvCell(rep.smoothnessScore),
           ].join(',')
         );
       }

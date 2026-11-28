@@ -11,8 +11,9 @@ import {
   ShieldCheck,
   Cpu,
 } from 'lucide-react';
-import { ExerciseGenerator } from '../../core/ai';
+import { ExerciseGenerator, createGameSpecFromPrescription } from '../../core/ai';
 import type { GeneratedExercise, PatientProfile } from '../../core/ai';
+import { useAccessibleModal } from '../common/useAccessibleModal';
 
 interface AiPrescriptionModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ interface AiPrescriptionModalProps {
 }
 
 export function AiPrescriptionModal({ isOpen, onClose, onStartExercise }: AiPrescriptionModalProps) {
+  const dialogRef = useAccessibleModal(isOpen, onClose);
   const navigate = useNavigate();
   const [generator] = useState(() => new ExerciseGenerator());
 
@@ -59,14 +61,30 @@ export function AiPrescriptionModal({ isOpen, onClose, onStartExercise }: AiPres
     if (onStartExercise) {
       onStartExercise(generatedResult);
     } else {
-      navigate('/game', { state: { prescribedExercise: generatedResult } });
+      const dynamicGameSpec = createGameSpecFromPrescription(generatedResult, {
+        condicao,
+        postura,
+        membroAfetado,
+        dificuldade,
+        duracao,
+      });
+      navigate('/game', { state: { dynamicGameSpec, prescribedExercise: generatedResult } });
     }
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
-      <div className="w-full max-w-xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 relative text-white space-y-6 max-h-[92vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Prescrição Clínica Inteligente"
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 relative text-white space-y-6 max-h-[92vh] overflow-y-auto focus:outline-none"
+      >
         {/* Botão Fechar */}
         <button
           onClick={onClose}

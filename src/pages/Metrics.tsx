@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Award,
@@ -16,6 +16,7 @@ import type { GameMetrics, GameSummary } from '../core/games/reach-stars';
 import { DashboardService } from '../core/tracking';
 import { DatabaseService } from '../core/database';
 import { PdfReportService } from '../core/reports';
+import { PatientProfileService } from '../core/patients';
 import { ModalPreviaLaudoModal } from '../components/reports';
 
 interface MovementResult {
@@ -31,6 +32,7 @@ export function Metrics() {
   const reachStars: GameSummary | undefined = location.state?.reachStars;
   const metrics: GameMetrics | undefined = location.state?.metrics || reachStars?.metrics;
   const movements: MovementResult[] = location.state?.movements || [];
+  const biomechanics = reachStars?.biomechanics;
 
   const score: number = metrics?.score ?? (location.state?.score || 0);
   const starsCollected = metrics?.starsCollected ?? 0;
@@ -39,98 +41,160 @@ export function Metrics() {
   const avgReaction = metrics?.averageReactionTimeMs ?? 0;
   const leftHits = metrics?.leftHandHits ?? 0;
   const rightHits = metrics?.rightHandHits ?? 0;
-  const grade = reachStars?.performanceGrade ?? (accuracy >= 85 ? 'S' : accuracy >= 70 ? 'A' : 'B');
+  const grade =
+    reachStars?.performanceGrade ??
+    (accuracy >= 90 ? 'S' : accuracy >= 75 ? 'A' : accuracy >= 60 ? 'B' : 'C');
 
   const totalMovements = movements.reduce((acc, m) => acc + m.count, 0) + starsCollected;
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
 
-  const reportData = PdfReportService.getInstance().createFromGameMetrics(
-    metrics || {
-      score,
-      elapsedTimeMs: elapsedSeconds * 1000,
-      elapsedSeconds,
-      accuracyPercentage: accuracy,
-      totalAttempts: totalMovements,
-      successfulHits: starsCollected,
-      starsCollected,
-      leftHandHits: leftHits,
-      rightHandHits: rightHits,
-      averageReactionTimeMs: avgReaction,
-      fastestHitMs: 0,
-      maxCombo: 1,
-      currentCombo: 1,
-    },
-    'Minijogo Reach Stars & Reabilitação',
-    movements
+  const sessionId = useMemo(
+    () =>
+      (location.state as { sessionId?: string } | null)?.sessionId ??
+      `sess_classic_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    [location.state]
   );
+  const persistedSessionRef = useRef<string | null>(null);
 
-  // Persistência local estruturada em IndexedDB e agregação no Dashboard
-  useEffect(() => {
-    if (elapsedSeconds > 2) {
-      // 1. Agregação no Dashboard
-      DashboardService.getInstance().recordCompletedSession({
-        score,
-        durationSeconds: elapsedSeconds,
-        accuracy,
-        movementsCount: totalMovements > 0 ? totalMovements : 1,
-        starsCollected,
-        movementName: starsCollected > 0 ? 'Reach Stars & Exercícios' : 'Reconhecimento Postural',
-      });
-
-      // 2. Persistência em IndexedDB
-      const db = DatabaseService.getInstance();
-      const sessionId = `sess_${Date.now()}`;
-      const exerciseId = starsCollected > 0 ? 'reach_stars' : 'postural_ai';
-      const exerciseName = starsCollected > 0 ? 'Reach Stars Minijogo' : 'Reconhecimento Postural';
-
-      db.initDefaultExercises().catch(() => {});
-
-      // Salva Sessão no IndexedDB
-      db.saveSession({
-        id: sessionId,
-        exerciseId,
-        exerciseName,
-        startedAt: Date.now() - Math.round(elapsedSeconds * 1000),
-        completedAt: Date.now(),
-        durationSeconds: Math.round(elapsedSeconds),
-        totalRepetitions: totalMovements > 0 ? totalMovements : 1,
-        accuracyPercentage: accuracy,
-        syncStatus: 'LOCAL',
-      }).catch((err) => console.warn('Erro ao salvar sessão no IndexedDB:', err));
-
-      // Salva Pontuação no IndexedDB
-      if (score > 0) {
-        db.saveScore({
-          id: `score_${Date.now()}`,
-          sessionId,
-          gameType: starsCollected > 0 ? 'REACH_STARS' : 'EXERCISE_SESSION',
+  const reportData = useMemo(
+    () =>
+      PdfReportService.getInstance().createFromGameMetrics(
+        metrics || {
           score,
-          starsCollected,
+          elapsedTimeMs: elapsedSeconds * 1000,
+          elapsedSeconds,
           accuracyPercentage: accuracy,
-          averageReactionTimeMs: avgReaction,
-          fastestHitMs: metrics?.fastestHitMs,
+          totalAttempts: totalMovements,
+          successfulHits: starsCollected,
+          starsCollected,
           leftHandHits: leftHits,
           rightHandHits: rightHits,
-          maxCombo: metrics?.maxCombo ?? 1,
-          timestamp: Date.now(),
-        }).catch((err) => console.warn('Erro ao salvar score no IndexedDB:', err));
-      }
+          averageReactionTimeMs: avgReaction,
+          fastestHitMs: 0,
+          maxCombo: 1,
+          currentCombo: 1,
+        },
+        'Minijogo Reach Stars & Reabilitação',
+        movements,
+        undefined,
+        biomechanics
+      ),
+    [
+      accuracy,
+      avgReaction,
+      biomechanics,
+      elapsedSeconds,
+      leftHits,
+      metrics,
+      movements,
+      rightHits,
+      score,
+      starsCollected,
+      totalMovements,
+    ]
+  );
 
-      // Salva Métrica no IndexedDB
-      db.saveMetric({
-        id: `metric_${Date.now()}`,
-        sessionId,
-        exerciseId,
-        timestamp: Date.now(),
-        repetitionNumber: totalMovements,
-        amplitude: 0,
-        averageVelocity: 0,
-        peakVelocity: 0,
-        smoothnessScore: accuracy,
-        accuracyPercentage: accuracy,
-      }).catch((err) => console.warn('Erro ao salvar métrica no IndexedDB:', err));
+  // Persistência local estruturada em IndexedDB e agregação no Dashboard (com guarda anti-duplicidade)
+  useEffect(() => {
+    if (elapsedSeconds <= 2 || persistedSessionRef.current === sessionId) {
+      return;
     }
-  }, [score, elapsedSeconds, accuracy, totalMovements, starsCollected, avgReaction, leftHits, rightHits, metrics]);
+    persistedSessionRef.current = sessionId;
+
+    const completedAt = Date.now();
+    const exerciseId = starsCollected > 0 ? 'reach_stars' : 'postural_ai';
+    const exerciseName = starsCollected > 0 ? 'Reach Stars Minijogo' : 'Reconhecimento Postural';
+    const activePatientId = PatientProfileService.getInstance().getActivePatientId() ?? undefined;
+
+    // 1. Agregação no Dashboard com telemetria real
+    DashboardService.getInstance().recordCompletedSession({
+      id: sessionId,
+      patientId: activePatientId,
+      completedAt,
+      score,
+      durationSeconds: elapsedSeconds,
+      accuracy,
+      movementsCount: totalMovements > 0 ? totalMovements : 1,
+      starsCollected,
+      movementName: starsCollected > 0 ? 'Reach Stars Clássico' : 'Reconhecimento Postural',
+      grade,
+      averageReactionTimeMs: avgReaction,
+      fastestHitMs: metrics?.fastestHitMs,
+      maxCombo: metrics?.maxCombo ?? 1,
+      leftLimbHits: leftHits,
+      rightLimbHits: rightHits,
+      biomechanics,
+    });
+
+    // 2. Persistência em IndexedDB
+    const db = DatabaseService.getInstance();
+    db.initDefaultExercises().catch(() => {});
+
+    db.saveSession({
+      id: sessionId,
+      patientId: activePatientId,
+      exerciseId,
+      exerciseName,
+      startedAt: completedAt - Math.round(elapsedSeconds * 1000),
+      completedAt,
+      durationSeconds: Math.round(elapsedSeconds),
+      totalRepetitions: totalMovements > 0 ? totalMovements : 1,
+      accuracyPercentage: accuracy,
+      score,
+      targetsHit: starsCollected,
+      leftLimbHits: leftHits,
+      rightLimbHits: rightHits,
+      averageReactionTimeMs: avgReaction,
+      fastestHitMs: metrics?.fastestHitMs,
+      maxCombo: metrics?.maxCombo ?? 1,
+      performanceGrade: grade,
+      biomechanics,
+      syncStatus: 'LOCAL',
+    }).catch((err) => console.warn('Erro ao salvar sessão no IndexedDB:', err));
+
+    if (score > 0) {
+      db.saveScore({
+        id: `score_${sessionId}`,
+        sessionId,
+        gameType: starsCollected > 0 ? 'REACH_STARS' : 'EXERCISE_SESSION',
+        score,
+        starsCollected,
+        accuracyPercentage: accuracy,
+        averageReactionTimeMs: avgReaction,
+        fastestHitMs: metrics?.fastestHitMs,
+        leftHandHits: leftHits,
+        rightHandHits: rightHits,
+        maxCombo: metrics?.maxCombo ?? 1,
+        timestamp: completedAt,
+      }).catch((err) => console.warn('Erro ao salvar score no IndexedDB:', err));
+    }
+
+    db.saveMetric({
+      id: `metric_${sessionId}`,
+      sessionId,
+      exerciseId,
+      timestamp: completedAt,
+      repetitionNumber: Math.max(1, totalMovements),
+      amplitude: biomechanics?.hasRealData ? biomechanics.peakShoulderElevationDeg : 0,
+      averageVelocity: biomechanics?.hasRealData ? biomechanics.averageAngularVelocityDegPerSec : 0,
+      peakVelocity: biomechanics?.hasRealData ? biomechanics.peakAngularVelocityDegPerSec : 0,
+      smoothnessScore: biomechanics?.hasRealData ? biomechanics.smoothnessIndex : accuracy,
+      accuracyPercentage: accuracy,
+    }).catch((err) => console.warn('Erro ao salvar métrica no IndexedDB:', err));
+  }, [
+    accuracy,
+    avgReaction,
+    biomechanics,
+    elapsedSeconds,
+    grade,
+    leftHits,
+    metrics,
+    rightHits,
+    score,
+    sessionId,
+    starsCollected,
+    totalMovements,
+  ]);
 
   const gradeColors: Record<string, string> = {
     S: 'from-amber-400 to-yellow-500 text-slate-950 border-amber-300',

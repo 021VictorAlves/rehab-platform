@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle, useRef } from 'react';
 import type { GameEngine } from '../../core/games/reach-stars';
-import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
+import type { Landmark, NormalizedLandmark } from '@mediapipe/tasks-vision';
 
 export interface ReachStarsCanvasProps {
   engine: GameEngine;
@@ -9,7 +9,12 @@ export interface ReachStarsCanvasProps {
 }
 
 export interface ReachStarsCanvasHandle {
-  renderFrame: (landmarks: NormalizedLandmark[], width: number, height: number) => void;
+  renderFrame: (
+    landmarks: NormalizedLandmark[],
+    width: number,
+    height: number,
+    poseMeta?: { worldLandmarks?: Landmark[]; rawLandmarks?: NormalizedLandmark[] }
+  ) => void;
   getCanvas: () => HTMLCanvasElement | null;
 }
 
@@ -18,7 +23,12 @@ export const ReachStarsCanvas = forwardRef<ReachStarsCanvasHandle, ReachStarsCan
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
     useImperativeHandle(ref, () => ({
-      renderFrame: (landmarks: NormalizedLandmark[], width: number, height: number) => {
+      renderFrame: (
+        landmarks: NormalizedLandmark[],
+        width: number,
+        height: number,
+        poseMeta?: { worldLandmarks?: Landmark[]; rawLandmarks?: NormalizedLandmark[] }
+      ) => {
         const canvas = canvasRef.current;
         if (!canvas) return;
 
@@ -34,7 +44,7 @@ export const ReachStarsCanvas = forwardRef<ReachStarsCanvasHandle, ReachStarsCan
         ctx.clearRect(0, 0, width, height);
 
         // Atualiza a física e lógica de colisão
-        engine.update(landmarks, performance.now());
+        engine.update(landmarks, performance.now(), poseMeta);
 
         // Renderiza estrelas, partículas, textos e ondas de choque em 60 FPS
         engine.render(ctx, width, height, { showHands });
@@ -45,7 +55,7 @@ export const ReachStarsCanvas = forwardRef<ReachStarsCanvasHandle, ReachStarsCan
     return (
       <canvas
         ref={canvasRef}
-        className={`absolute inset-0 w-full h-full pointer-events-none ${className}`}
+        className={`absolute inset-0 w-full h-full object-cover pointer-events-none ${className}`}
       />
     );
   }

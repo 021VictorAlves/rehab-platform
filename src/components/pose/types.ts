@@ -1,4 +1,5 @@
-import type { NormalizedLandmark, PoseLandmarkerResult } from '@mediapipe/tasks-vision';
+import type { Landmark, NormalizedLandmark, PoseLandmarkerResult } from '@mediapipe/tasks-vision';
+import type { FramingFeedback } from './LandmarkFilter';
 
 export interface Point2D {
   x: number;
@@ -47,9 +48,19 @@ export interface KeyJoints {
   rightAnkle: BodyJoint | null;
 }
 
+export interface SegmentationMaskData {
+  data: Float32Array;
+  width: number;
+  height: number;
+}
+
 export interface PoseDetectionFrame {
   landmarks: NormalizedLandmark[];
+  rawLandmarks?: NormalizedLandmark[];
+  worldLandmarks?: Landmark[];
   keyJoints: KeyJoints;
+  framing?: FramingFeedback;
+  segmentationMask?: SegmentationMaskData | null;
   rawResult: PoseLandmarkerResult;
   timestamp: number;
 }
@@ -58,6 +69,7 @@ export interface PoseCanvasProps {
   detectionFrame?: PoseDetectionFrame | null;
   width?: number;
   height?: number;
+  mirrored?: boolean;
   showSkeleton?: boolean;
   showKeypoints?: boolean;
   showJointLabels?: boolean;

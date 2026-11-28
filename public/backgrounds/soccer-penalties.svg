@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <linearGradient id="penSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#020617" />
+      <stop offset="40%" stop-color="#0f172a" />
+      <stop offset="75%" stop-color="#1e1b4b" />
+      <stop offset="100%" stop-color="#064e3b" />
+    </linearGradient>
+
+    <radialGradient id="penLightL" cx="18%" cy="12%" r="55%">
+      <stop offset="0%" stop-color="#fef9c3" stop-opacity="0.95" />
+      <stop offset="25%" stop-color="#facc15" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#020617" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="penLightR" cx="82%" cy="12%" r="55%">
+      <stop offset="0%" stop-color="#fef9c3" stop-opacity="0.95" />
+      <stop offset="25%" stop-color="#38bdf8" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#020617" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="penTurf" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#15803d" />
+      <stop offset="50%" stop-color="#166534" />
+      <stop offset="100%" stop-color="#052e16" />
+    </linearGradient>
+
+    <pattern id="penNet" width="26" height="26" patternUnits="userSpaceOnUse">
+      <path d="M 0 13 L 13 0 L 26 13 L 13 26 Z" fill="none" stroke="rgba(254, 249, 195, 0.45)" stroke-width="1.5" />
+    </pattern>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#penSky)" />
+  <rect width="1920" height="1080" fill="url(#penLightL)" />
+  <rect width="1920" height="1080" fill="url(#penLightR)" />
+
+  <!-- Fogos de Artifício Dourados e Azuis de Final -->
+  <g stroke-linecap="round" opacity="0.85">
+    <g transform="translate(380,170)" stroke="#facc15" stroke-width="3">
+      <line x1="0" y1="-65" x2="0" y2="-22" />
+      <line x1="0" y1="22" x2="0" y2="65" />
+      <line x1="-65" y1="0" x2="-22" y2="0" />
+      <line x1="22" y1="0" x2="65" y2="0" />
+      <line x1="-46" y1="-46" x2="-16" y2="-16" />
+      <line x1="46" y1="-46" x2="16" y2="-16" />
+      <line x1="-46" y1="46" x2="-16" y2="16" />
+      <line x1="46" y1="46" x2="16" y2="16" />
+    </g>
+    <g transform="translate(1540,155)" stroke="#38bdf8" stroke-width="3">
+      <line x1="0" y1="-70" x2="0" y2="-24" />
+      <line x1="0" y1="24" x2="0" y2="70" />
+      <line x1="-70" y1="0" x2="-24" y2="0" />
+      <line x1="24" y1="0" x2="70" y2="0" />
+      <line x1="-50" y1="-50" x2="-18" y2="-18" />
+      <line x1="50" y1="-50" x2="18" y2="-18" />
+      <line x1="-50" y1="50" x2="-18" y2="18" />
+      <line x1="50" y1="50" x2="18" y2="18" />
+    </g>
+    <g transform="translate(960,120)" stroke="#fb923c" stroke-width="2.5">
+      <line x1="0" y1="-50" x2="0" y2="-16" />
+      <line x1="-50" y1="0" x2="-16" y2="0" />
+      <line x1="16" y1="0" x2="50" y2="0" />
+      <line x1="-35" y1="-35" x2="-12" y2="-12" />
+      <line x1="35" y1="-35" x2="12" y2="-12" />
+    </g>
+  </g>
+
+  <path d="M0 300 Q 960 220 1920 300 L 1920 555 L 0 555 Z" fill="#0f172a" />
+  <path d="M0 365 Q 960 305 1920 365 L 1920 555 L 0 555 Z" fill="#1e293b" opacity="0.85" />
+  <rect x="0" y="520" width="1920" height="38" fill="#f59e0b" opacity="0.85" />
+  <rect x="460" y="520" width="1000" height="38" fill="#0284c7" opacity="0.85" />
+
+  <g fill="#ffffff" opacity="0.8">
+    <circle cx="210" cy="390" r="4" />
+    <circle cx="460" cy="350" r="5" />
+    <circle cx="710" cy="400" r="3.5" />
+    <circle cx="1220" cy="370" r="4.5" />
+    <circle cx="1470" cy="410" r="5" />
+    <circle cx="1740" cy="365" r="4" />
+  </g>
+
+  <rect x="0" y="558" width="1920" height="522" fill="url(#penTurf)" />
+  <rect x="0" y="610" width="1920" height="52" fill="#22c55e" opacity="0.18" />
+  <rect x="0" y="720" width="1920" height="68" fill="#22c55e" opacity="0.18" />
+  <rect x="0" y="860" width="1920" height="84" fill="#22c55e" opacity="0.15" />
+
+  <polygon points="320,575 1600,575 1860,1045 60,1045" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="8" />
+  <ellipse cx="960" cy="865" rx="28" ry="12" fill="#ffffff" />
+
+  <rect x="520" y="275" width="880" height="305" fill="rgba(254, 249, 195, 0.1)" />
+  <rect x="520" y="275" width="880" height="305" fill="url(#penNet)" />
+  <rect x="504" y="262" width="20" height="320" rx="6" fill="#ffffff" stroke="#facc15" stroke-width="2" />
+  <rect x="1396" y="262" width="20" height="320" rx="6" fill="#ffffff" stroke="#facc15" stroke-width="2" />
+  <rect x="504" y="260" width="912" height="20" rx="6" fill="#ffffff" stroke="#facc15" stroke-width="2" />
+</svg>

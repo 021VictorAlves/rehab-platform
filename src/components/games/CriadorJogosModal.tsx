@@ -16,9 +16,11 @@ import {
   Footprints,
   Smartphone,
 } from 'lucide-react';
-import type { GameSpecification } from '../../core/games/engine';
+import type { BallMotionMode, BallSpeed, GameMechanic, GameSpecification } from '../../core/games/engine';
 import { DatabaseService } from '../../core/database';
 import type { ExerciseEntity } from '../../core/database/types';
+import { sanitizeBackgroundUrl, validateAndCompressBackgroundFile } from '../../core/security';
+import { useAccessibleModal } from '../common/useAccessibleModal';
 
 export interface CriadorJogosModalProps {
   isOpen: boolean;
@@ -41,31 +43,42 @@ interface ScenarioPreset {
 const PRESET_SCENARIOS: ScenarioPreset[] = [
   {
     id: 'soccer',
-    name: 'Futebol Terapêutico',
-    subtitle: 'Chute a Gol ou Defesa',
-    backgroundUrl: '/backgrounds/soccer.svg',
+    name: 'Futebol: Defesa do Goleiro',
+    subtitle: 'Trave do Gol & Projetor',
+    backgroundUrl: '/backgrounds/soccer-goalkeeper.svg',
     targetType: 'soccer',
-    targetLabel: 'Bola de Futebol',
-    defaultMovements: ['right_arm_up'],
+    targetLabel: 'Bola na Trave',
+    defaultMovements: ['right_arm_up', 'left_arm_up'],
     themeColor: 'from-emerald-600 to-teal-700',
-    description: 'Estilo projetor e Leap Motion. Paciente pode defender bolas com as mãos ou chutar com os pés.',
+    description: 'Estilo projetor e Leap Motion dentro da meta do gol. Defenda bolas ou defina postura em pé.',
+  },
+  {
+    id: 'soccer-kick',
+    name: 'Futebol: Chute a Gol',
+    subtitle: 'Grande Área (Membros Inferiores)',
+    backgroundUrl: '/backgrounds/soccer-kick.svg',
+    targetType: 'soccer',
+    targetLabel: 'Chute com os Pés',
+    defaultMovements: ['right_foot_kick', 'left_foot_kick'],
+    themeColor: 'from-green-600 to-emerald-700',
+    description: 'Cenário na marca do pênalti mirando o gol. Ideal para marcha, equilíbrio unipodal e chutes com os pés.',
   },
   {
     id: 'ocean',
-    name: 'Fundo do Mar',
+    name: 'Fundo do Mar (Corais)',
     subtitle: 'Coleta de Bolhas e Pérolas',
-    backgroundUrl: '/backgrounds/ocean.svg',
+    backgroundUrl: '/backgrounds/ocean-reef.svg',
     targetType: 'bubble',
     targetLabel: 'Bolhas Marinhas',
     defaultMovements: ['right_arm_up'],
     themeColor: 'from-cyan-500 to-blue-600',
-    description: 'Ambiente subaquático calmo. Estimula movimentos fluidos, amplos e controle respiratório.',
+    description: 'Ambiente subaquático calmo com recifes de corais. Estimula movimentos fluidos e controle respiratório.',
   },
   {
     id: 'forest',
     name: 'Pomar da Natureza',
     subtitle: 'Colheita de Frutas / Maçãs',
-    backgroundUrl: '/backgrounds/forest.svg',
+    backgroundUrl: '/backgrounds/orchard-right.svg',
     targetType: 'fruit',
     targetLabel: 'Maçãs Vermelhas',
     defaultMovements: ['right_arm_up'],
@@ -74,20 +87,20 @@ const PRESET_SCENARIOS: ScenarioPreset[] = [
   },
   {
     id: 'space',
-    name: 'Odisséia Cósmica',
+    name: 'Estação Orbital Cósmica',
     subtitle: 'Alcance das Estrelas',
-    backgroundUrl: '/backgrounds/space.svg',
+    backgroundUrl: '/backgrounds/space-nebula.svg',
     targetType: 'star',
     targetLabel: 'Estrelas Douradas',
     defaultMovements: ['right_arm_up'],
     themeColor: 'from-indigo-500 to-purple-600',
-    description: 'Espaço profundo com nebulosas. Estimula foco, velocidade de reação motora e alcance tridimensional.',
+    description: 'Observatório espacial com nebulosas. Estimula foco, velocidade de reação motora e alcance tridimensional.',
   },
   {
     id: 'crystals',
     name: 'Caverna dos Cristais',
     subtitle: 'Coleta de Gemas Preciosas',
-    backgroundUrl: '/backgrounds/crystals.svg',
+    backgroundUrl: '/backgrounds/crystal-cave.svg',
     targetType: 'gem',
     targetLabel: 'Gemas e Cristais',
     defaultMovements: ['right_arm_up'],
@@ -96,25 +109,36 @@ const PRESET_SCENARIOS: ScenarioPreset[] = [
   },
   {
     id: 'sunset',
-    name: 'Céu Zen / Pôr do Sol',
+    name: 'Templo Zen / Pôr do Sol',
     subtitle: 'Orbes de Energia Serena',
-    backgroundUrl: '/backgrounds/sunset.svg',
+    backgroundUrl: '/backgrounds/zen-sunset.svg',
     targetType: 'orb',
     targetLabel: 'Orbes Zen',
     defaultMovements: ['both_arms_up'],
     themeColor: 'from-amber-500 to-rose-600',
-    description: 'Cenário crepuscular com montanhas. Estimula amplitude bilateral e redução do estresse motor.',
+    description: 'Cenário crepuscular com lago zen e montanhas. Estimula amplitude bilateral e redução do estresse motor.',
   },
   {
     id: 'butterfly',
     name: 'Jardim das Borboletas',
     subtitle: 'Toque nas Borboletas',
-    backgroundUrl: '/backgrounds/forest.svg',
+    backgroundUrl: '/backgrounds/butterfly-garden.svg',
     targetType: 'butterfly',
     targetLabel: 'Borboletas Mágicas',
     defaultMovements: ['left_arm_up'],
     themeColor: 'from-rose-500 to-orange-500',
-    description: 'Jardim botânico vivo. Estimula dissociação de cinturas e alcance dinâmico suave.',
+    description: 'Jardim botânico florido vivo. Estimula dissociação de cinturas e alcance dinâmico suave.',
+  },
+  {
+    id: 'neuro-lab',
+    name: 'Arena Neuro-Tech',
+    subtitle: 'Parede Interativa & Prontidão',
+    backgroundUrl: '/backgrounds/neuro-lab.svg',
+    targetType: 'star',
+    targetLabel: 'Alvos de Prontidão',
+    defaultMovements: ['right_arm_up', 'left_arm_up'],
+    themeColor: 'from-sky-500 to-indigo-600',
+    description: 'Arena futurista inspirada em painéis interativos de clínicas esportivas para treino de velocidade motora.',
   },
 ];
 
@@ -124,6 +148,7 @@ const PRESET_SCENARIOS: ScenarioPreset[] = [
  * personalizados com cenários de domínio público ou imagens próprias da pasta do projeto.
  */
 export function CriadorJogosModal({ isOpen, onClose, onLaunchGame }: CriadorJogosModalProps) {
+  const dialogRef = useAccessibleModal(isOpen, onClose);
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>('ocean');
   const [gameTitle, setGameTitle] = useState<string>('Aventura Submarina');
   const [targetType, setTargetType] = useState<string>('bubble');
@@ -132,15 +157,21 @@ export function CriadorJogosModal({ isOpen, onClose, onLaunchGame }: CriadorJogo
   const [targetsCount, setTargetsCount] = useState<number>(20);
   const [durationSeconds, setDurationSeconds] = useState<number>(180);
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
+  const [mechanic, setMechanic] = useState<GameMechanic>('reach');
+  const [holdDurationMs, setHoldDurationMs] = useState<number>(1800);
+  const [enableAdaptiveDifficulty, setEnableAdaptiveDifficulty] = useState<boolean>(true);
+  const [ballMotionMode, setBallMotionMode] = useState<BallMotionMode>('static');
+  const [ballSpeed, setBallSpeed] = useState<BallSpeed>('normal');
 
   // Configuração de Imagem de Fundo (Cenário)
-  const [backgroundUrl, setBackgroundUrl] = useState<string>('/backgrounds/ocean.svg');
+  const [backgroundUrl, setBackgroundUrl] = useState<string>('/backgrounds/ocean-reef.svg');
   const [cameraOpacity, setCameraOpacity] = useState<number>(0.75); // Opacidade da câmera para mesclar
   const [backgroundOpacity, setBackgroundOpacity] = useState<number>(0.85);
 
   // Upload local ou caminho manual
   const [customImagePath, setCustomImagePath] = useState<string>('');
   const [isCustomMode, setIsCustomMode] = useState<boolean>(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Biblioteca de Jogos Salvos pelo Terapeuta
@@ -176,7 +207,7 @@ export function CriadorJogosModal({ isOpen, onClose, onLaunchGame }: CriadorJogo
     setGameTitle(`${preset.name} (${preset.subtitle})`);
 
     // Se selecionar futebol, ajusta a postura para em pé automaticamente
-    if (preset.id === 'soccer') {
+    if (preset.id === 'soccer' || preset.id === 'soccer-kick') {
       setPosture('standing');
     }
   };
@@ -185,14 +216,17 @@ export function CriadorJogosModal({ isOpen, onClose, onLaunchGame }: CriadorJogo
   const handlePostureChange = (newPosture: 'seated' | 'standing') => {
     setPosture(newPosture);
     if (newPosture === 'standing') {
-      const soccerPreset = PRESET_SCENARIOS.find((p) => p.id === 'soccer') || PRESET_SCENARIOS[0];
+      const soccerPreset =
+        PRESET_SCENARIOS.find((p) => p.id === 'soccer-kick') ||
+        PRESET_SCENARIOS.find((p) => p.id === 'soccer') ||
+        PRESET_SCENARIOS[0];
       setSelectedScenarioId(soccerPreset.id);
       setIsCustomMode(false);
       setBackgroundUrl(soccerPreset.backgroundUrl);
       setTargetType('soccer');
       setGameTitle('Futebol Terapêutico (Chute a Gol)');
     } else {
-      const oceanPreset = PRESET_SCENARIOS.find((p) => p.id === 'ocean') || PRESET_SCENARIOS[1];
+      const oceanPreset = PRESET_SCENARIOS.find((p) => p.id === 'ocean') || PRESET_SCENARIOS[2];
       setSelectedScenarioId(oceanPreset.id);
       setIsCustomMode(false);
       setBackgroundUrl(oceanPreset.backgroundUrl);
@@ -201,33 +235,47 @@ export function CriadorJogosModal({ isOpen, onClose, onLaunchGame }: CriadorJogo
     }
   };
 
-  // Upload direto de imagem do computador do terapeuta
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Upload direto e validado de imagem com compressão automática (LGPD/IndexedDB leve)
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result as string;
-      setBackgroundUrl(result);
+    try {
+      setUploadError(null);
+      const safeCompressedUrl = await validateAndCompressBackgroundFile(file);
+      setBackgroundUrl(safeCompressedUrl);
       setIsCustomMode(true);
       setSelectedScenarioId('custom');
       setGameTitle(`Jogo Personalizado: ${file.name.replace(/\.[^/.]+$/, '')}`);
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Não foi possível validar a imagem selecionada.'
+      );
+    } finally {
+      e.target.value = '';
+    }
   };
 
-  // Caminho inserido manualmente da pasta public/backgrounds/
+  // Caminho inserido manualmente da pasta public/backgrounds/ ou URL HTTPS segura
   const handleApplyCustomPath = () => {
-    if (customImagePath.trim()) {
-      let path = customImagePath.trim();
-      if (!path.startsWith('/') && !path.startsWith('http')) {
-        path = `/backgrounds/${path}`;
-      }
-      setBackgroundUrl(path);
-      setIsCustomMode(true);
-      setSelectedScenarioId('custom');
+    if (!customImagePath.trim()) return;
+    let candidate = customImagePath.trim();
+    if (!candidate.startsWith('/') && !candidate.startsWith('http') && !candidate.startsWith('data:')) {
+      candidate = `/backgrounds/${candidate}`;
     }
+
+    const safeUrl = sanitizeBackgroundUrl(candidate);
+    if (!safeUrl) {
+      setUploadError(
+        'Caminho ou URL inválido. Utilize arquivos em /backgrounds/ ou uma URL HTTPS segura.'
+      );
+      return;
+    }
+
+    setUploadError(null);
+    setBackgroundUrl(safeUrl);
+    setIsCustomMode(true);
+    setSelectedScenarioId('custom');
   };
 
   // Movimentos calculados a partir da postura e lateralidade selecionadas
@@ -239,7 +287,7 @@ export function CriadorJogosModal({ isOpen, onClose, onLaunchGame }: CriadorJogo
     }
     if (membroAfetado === 'direito') return ['right_arm_up'];
     if (membroAfetado === 'esquerdo') return ['left_arm_up'];
-    return ['right_arm_up', 'left_arm_up', 'both_arms_up'];
+    return ['right_arm_up', 'left_arm_up'];
   };
 
   // Monta a especificação completa do jogo
@@ -251,12 +299,16 @@ export function CriadorJogosModal({ isOpen, onClose, onLaunchGame }: CriadorJogo
       duration: durationSeconds,
       movements: getMovements(),
       difficulty,
+      mechanic,
+      ...(mechanic === 'hold' ? { holdDurationMs } : {}),
+      enableAdaptiveDifficulty,
       targetType,
       posture: isStanding ? 'standing' : 'sitting',
       bodySegment: isStanding ? 'lower_limbs' : 'upper_limbs',
+      ...(targetType === 'soccer' ? { ballMotionMode, ballSpeed } : {}),
       scenarioId: selectedScenarioId,
       scenarioName: isCustomMode ? 'Cenário Personalizado' : PRESET_SCENARIOS.find((p) => p.id === selectedScenarioId)?.name,
-      backgroundUrl,
+      backgroundUrl: sanitizeBackgroundUrl(backgroundUrl) ?? '/backgrounds/ocean-reef.svg',
       backgroundOpacity,
       cameraOpacity,
       description: isStanding
@@ -315,9 +367,21 @@ export function CriadorJogosModal({ isOpen, onClose, onLaunchGame }: CriadorJogo
     }
   };
 
+  const currentOrigin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://localhost:5173';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
-      <div className="w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 relative text-white space-y-6 max-h-[92vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Estúdio de Gameterapia e Criação de Jogos"
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 relative text-white space-y-6 max-h-[92vh] overflow-y-auto focus:outline-none"
+      >
         {/* Botão Fechar */}
         <button
           onClick={onClose}
@@ -475,7 +539,13 @@ export function CriadorJogosModal({ isOpen, onClose, onLaunchGame }: CriadorJogo
                   </div>
                 </div>
 
-                {isCustomMode && backgroundUrl && (
+                {uploadError && (
+                  <p className="mt-2.5 text-xs font-semibold text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+                    {uploadError}
+                  </p>
+                )}
+
+                {isCustomMode && sanitizeBackgroundUrl(backgroundUrl) && (
                   <div className="mt-3 flex items-center gap-3 bg-slate-900 p-2 rounded-xl border border-slate-800">
                     <img
                       src={backgroundUrl}
@@ -626,6 +696,134 @@ export function CriadorJogosModal({ isOpen, onClose, onLaunchGame }: CriadorJogo
                   </select>
                 </div>
 
+                {/* Dinâmica da Bola (apenas quando Futebol está selecionado) */}
+                {targetType === 'soccer' && (
+                  <div className="sm:col-span-2 p-3.5 rounded-2xl bg-emerald-950/40 border border-emerald-500/30 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                        <span>⚽ Dinâmica da Bola • Futebol</span>
+                      </span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                        Opção de Teste
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="grid grid-cols-2 gap-1.5 flex-1 min-w-[210px]">
+                        <button
+                          type="button"
+                          onClick={() => setBallMotionMode('static')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+                            ballMotionMode === 'static'
+                              ? 'bg-emerald-600 text-white border-emerald-400 shadow'
+                              : 'bg-slate-950/70 text-slate-400 border-slate-800 hover:text-white'
+                          }`}
+                        >
+                          Bola Parada
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBallMotionMode('moving')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+                            ballMotionMode === 'moving'
+                              ? 'bg-amber-500 text-slate-950 border-amber-400 shadow'
+                              : 'bg-slate-950/70 text-slate-400 border-slate-800 hover:text-white'
+                          }`}
+                        >
+                          Bola em Movimento
+                        </button>
+                      </div>
+
+                      {ballMotionMode === 'moving' && (
+                        <div className="grid grid-cols-3 gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
+                          {(
+                            [
+                              { id: 'slow', label: 'Lenta' },
+                              { id: 'normal', label: 'Normal' },
+                              { id: 'fast', label: 'Rápida' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setBallSpeed(opt.id)}
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                                ballSpeed === opt.id
+                                  ? 'bg-sky-500 text-slate-950 shadow'
+                                  : 'text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Mecânica Terapêutica & DDA */}
+                <div className="sm:col-span-2 p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-300">
+                      Mecânica Terapêutica do Alvo:
+                    </span>
+                    <label className="flex items-center gap-2 text-[11px] font-semibold text-cyan-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={enableAdaptiveDifficulty}
+                        onChange={(e) => setEnableAdaptiveDifficulty(e.target.checked)}
+                        className="accent-cyan-500 rounded"
+                      />
+                      <span>Dificuldade Adaptativa (DDA Auto)</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { id: 'reach', label: 'Toque Direto' },
+                        { id: 'hold', label: 'Isometria (Segurar)' },
+                        { id: 'trace', label: 'Trajeto Guiado' },
+                        { id: 'go_nogo', label: 'Go / No-Go' },
+                      ] as const
+                    ).map((mOpt) => (
+                      <button
+                        key={mOpt.id}
+                        type="button"
+                        onClick={() => setMechanic(mOpt.id)}
+                        className={`py-2 px-2 rounded-xl text-[11px] font-semibold transition-all border ${
+                          mechanic === mOpt.id
+                            ? 'bg-cyan-600 text-white border-cyan-400 font-bold shadow'
+                            : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                        }`}
+                      >
+                        {mOpt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {mechanic === 'hold' && (
+                    <div className="pt-1 space-y-1">
+                      <span className="text-[11px] text-slate-400 flex justify-between">
+                        <span>Tempo de sustentação isométrica:</span>
+                        <strong className="text-emerald-300">
+                          {(holdDurationMs / 1000).toFixed(1)}s
+                        </strong>
+                      </span>
+                      <input
+                        type="range"
+                        min="1000"
+                        max="3500"
+                        step="250"
+                        value={holdDurationMs}
+                        onChange={(e) => setHoldDurationMs(Number(e.target.value))}
+                        className="w-full accent-emerald-500 cursor-pointer"
+                      />
+                    </div>
+                  )}
+                </div>
+
                 {/* Dificuldade */}
                 <div className="space-y-1">
                   <span className="text-xs text-slate-400">Nível de Dificuldade:</span>
@@ -731,11 +929,12 @@ export function CriadorJogosModal({ isOpen, onClose, onLaunchGame }: CriadorJogo
                       <span>📱 Acesso pelo Celular ou Projetor (PC como Servidor Host):</span>
                     </span>
                     <p className="text-[11px] text-slate-300">
-                      Conecte o celular na mesma rede Wi-Fi e abra no navegador: <strong className="text-amber-300 font-mono">http://192.168.0.2:5173/</strong>
+                      Endereço atual: <strong className="text-amber-300 font-mono">{currentOrigin}/</strong> • Para liberar a webcam em celulares na rede Wi-Fi, execute{' '}
+                      <code className="bg-slate-900 px-1.5 py-0.5 rounded text-emerald-300">npm run dev:https</code>.
                     </p>
                   </div>
                   <span className="text-[10px] bg-blue-900/60 text-blue-200 px-2.5 py-1 rounded-lg border border-blue-700/60 whitespace-nowrap">
-                    60 FPS Leve
+                    HTTPS Local / 60 FPS
                   </span>
                 </div>
               </div>

@@ -9,6 +9,19 @@ export type WebcamErrorType =
   | 'BROWSER_UNSUPPORTED'
   | 'UNKNOWN';
 
+export type WebcamQualityPreset = 'low' | 'balanced' | 'hd';
+
+export type WebcamLightingStatus = 'dark' | 'good' | 'overexposed' | 'unknown';
+
+export interface WebcamDiagnostics {
+  actualWidth: number;
+  actualHeight: number;
+  actualFrameRate: number;
+  brightness: number; // 0 a 255
+  lightingStatus: WebcamLightingStatus;
+  facingMode: 'user' | 'environment' | 'unknown';
+}
+
 export interface WebcamError {
   type: WebcamErrorType;
   message: string;
@@ -25,6 +38,14 @@ export interface WebcamContextType {
   devices: MediaDeviceInfo[];
   selectedDeviceId: string | null;
   permissionStatus: 'prompt' | 'granted' | 'denied' | 'unknown';
+  isMirrored: boolean;
+  setMirrored: (mirrored: boolean) => void;
+  toggleMirrored: () => void;
+  qualityPreset: WebcamQualityPreset;
+  setQualityPreset: (preset: WebcamQualityPreset) => Promise<void>;
+  facingMode: 'user' | 'environment';
+  toggleFacingMode: () => Promise<void>;
+  diagnostics: WebcamDiagnostics;
   startStream: (deviceId?: string, constraints?: MediaTrackConstraints) => Promise<MediaStream | null>;
   stopStream: () => void;
   switchCamera: (deviceId: string) => Promise<void>;
@@ -36,6 +57,7 @@ export interface WebcamProviderProps {
   children: ReactNode;
   autoStart?: boolean;
   defaultDeviceId?: string;
+  defaultQualityPreset?: WebcamQualityPreset;
   idealWidth?: number;
   idealHeight?: number;
 }
@@ -45,6 +67,7 @@ export interface WebcamProps {
   onFrame?: (video: HTMLVideoElement) => void;
   mirrored?: boolean;
   showControls?: boolean;
+  compactControls?: boolean;
   showStatusBadge?: boolean;
   aspectRatio?: 'video' | 'square' | 'auto';
   className?: string;

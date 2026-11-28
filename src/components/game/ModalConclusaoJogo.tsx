@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Award, FileText, RotateCcw, BarChart3 } from 'lucide-react';
-import type { GameCompletionSummary } from '../../core/games/engine';
+import { formatGameMovementsSummary, type GameCompletionSummary } from '../../core/games/engine';
 import { PdfReportService } from '../../core/reports/PdfReportService';
 import { ModalPreviaLaudoModal } from '../reports/ModalPreviaLaudoModal';
 
@@ -22,11 +22,20 @@ export const ModalConclusaoJogo: React.FC<ModalConclusaoJogoProps> = React.memo(
     const objetivoAtingido = resumo.completedGoal;
     const [previaLaudoAberta, setPreviaLaudoAberta] = useState(false);
 
-    const reportData = PdfReportService.getInstance().createFromCompletionSummary(resumo);
+    const reportData = useMemo(
+      () => PdfReportService.getInstance().createFromCompletionSummary(resumo),
+      [resumo]
+    );
+    const movementsSummary = formatGameMovementsSummary(resumo.spec);
 
     return (
       <>
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resumo da Sessão Concluída"
+        >
           <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 text-center text-white space-y-6">
             {/* Emblema de Conquista */}
             <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-500 mx-auto flex items-center justify-center shadow-lg shadow-orange-500/25">
@@ -41,7 +50,7 @@ export const ModalConclusaoJogo: React.FC<ModalConclusaoJogoProps> = React.memo(
                 {objetivoAtingido ? 'Objetivo Terapêutico Atingido!' : 'Tempo Esgotado'}
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                Jogo: {resumo.spec.game} ({resumo.spec.movements.join(', ')})
+                Jogo: {resumo.spec.game} ({movementsSummary})
               </p>
             </div>
 

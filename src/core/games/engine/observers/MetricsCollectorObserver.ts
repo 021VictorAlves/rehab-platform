@@ -1,16 +1,23 @@
+import type { SessionBiomechanicsSummary } from '../../../tracking/BiomechanicsSessionCollector';
 import type {
+  DynamicTarget,
   GameCompletionSummary,
   GameObserver,
   GameSpecification,
   RuntimeMetrics,
   ScoreResult,
   TargetHitEvent,
+  WrongLimbAttemptEvent,
 } from '../types';
 
 export class MetricsCollectorObserver implements GameObserver {
   private score = 0;
   private targetsHit = 0;
   private totalAttempts = 0;
+  private wrongLimbAttempts = 0;
+  private noGoInhibitions = 0;
+  private noGoErrors = 0;
+  private ddaLevel = 0;
   private currentCombo = 0;
   private maxCombo = 0;
   private rightLimbHits = 0;
@@ -19,6 +26,8 @@ export class MetricsCollectorObserver implements GameObserver {
   private fastestHitMs = Infinity;
   private startTime = 0;
   private endTime = 0;
+  private pausedAt = 0;
+  private totalPausedMs = 0;
   private targetCount = 20;
   private durationSeconds = 300;
 
@@ -31,9 +40,15 @@ export class MetricsCollectorObserver implements GameObserver {
   public onGameStart(): void {
     this.startTime = Date.now();
     this.endTime = 0;
+    this.pausedAt = 0;
+    this.totalPausedMs = 0;
     this.score = 0;
     this.targetsHit = 0;
     this.totalAttempts = 0;
+    this.wrongLimbAttempts = 0;
+    this.noGoInhibitions = 0;
+    this.noGoErrors = 0;
+    this.ddaLevel = 0;
     this.currentCombo = 0;
     this.maxCombo = 0;
     this.rightLimbHits = 0;
@@ -42,8 +57,42 @@ export class MetricsCollectorObserver implements GameObserver {
     this.fastestHitMs = Infinity;
   }
 
+  public onGamePause(timestampMs: number = Date.now()): void {
+    if (this.pausedAt === 0 && this.endTime === 0) {
+      this.pausedAt = timestampMs;
+    }
+  }
+
+  public onGameResume(timestampMs: number = Date.now()): void {
+    if (this.pausedAt > 0) {
+      this.totalPausedMs += Math.max(0, timestampMs - this.pausedAt);
+      this.pausedAt = 0;
+    }
+  }
+
   public registerAttempt(): void {
     this.totalAttempts++;
+  }
+
+  public onWrongLimbAttempt(_event: WrongLimbAttemptEvent): void {
+    this.wrongLimbAttempts++;
+    this.totalAttempts++;
+    this.currentCombo = 0;
+  }
+
+  public onNoGoError(_target: DynamicTarget, _timestampMs: number): void {
+    this.noGoErrors++;
+    this.totalAttempts++;
+    this.currentCombo = 0;
+  }
+
+  public onNoGoInhibited(_target: DynamicTarget, bonusPoints: number, _timestampMs: number): void {
+    this.noGoInhibitions++;
+    this.score += Math.max(0, bonusPoints);
+  }
+
+  public setDdaLevel(level: number): void {
+    this.ddaLevel = level;
   }
 
   public onTargetHit(event: TargetHitEvent, scoreResult: ScoreResult): void {
@@ -77,17 +126,28 @@ export class MetricsCollectorObserver implements GameObserver {
     }
   }
 
-  public onGameComplete(): void {
-    this.endTime = Date.now();
+  public onGameComplete(summaryOrTimestamp?: GameCompletionSummary | number): void {
+    if (this.endTime > 0) return;
+    const timestampMs = typeof summaryOrTimestamp === 'number' ? summaryOrTimestamp : Date.now();
+    if (this.pausedAt > 0) {
+      this.totalPausedMs += Math.max(0, timestampMs - this.pausedAt);
+      this.pausedAt = 0;
+    }
+    this.endTime = timestampMs;
   }
 
-  public getMetrics(): RuntimeMetrics {
-    const elapsedSeconds = this.endTime > 0 
-      ? Math.max(1, Math.round((this.endTime - this.startTime) / 1000))
-      : Math.max(0, Math.round((Date.now() - this.startTime) / 1000));
-    
+  public getMetrics(now: number = Date.now()): RuntimeMetrics {
+    const effectiveEnd =
+      this.endTime > 0 ? this.endTime : this.pausedAt > 0 ? this.pausedAt : now;
+    const activeElapsedMs = Math.max(0, effectiveEnd - this.startTime - this.totalPausedMs);
+
+    const elapsedSeconds =
+      this.endTime > 0
+        ? Math.max(1, Math.round(activeElapsedMs / 1000))
+        : Math.max(0, Math.round(activeElapsedMs / 1000));
+
     const remainingSeconds = Math.max(0, this.durationSeconds - elapsedSeconds);
-    const accuracy = this.totalAttempts > 0 
+    const accuracy = this.totalAttempts > 0
       ? Math.min(100, Math.round((this.targetsHit / this.totalAttempts) * 100))
       : 100;
 
@@ -109,10 +169,17 @@ export class MetricsCollectorObserver implements GameObserver {
       maxCombo: this.maxCombo,
       rightLimbHits: this.rightLimbHits,
       leftLimbHits: this.leftLimbHits,
+      wrongLimbAttempts: this.wrongLimbAttempts,
+      ddaLevel: this.ddaLevel,
+      noGoInhibitions: this.noGoInhibitions,
+      noGoErrors: this.noGoErrors,
     };
   }
 
-  public getSummary(spec: GameSpecification): GameCompletionSummary {
+  public getSummary(
+    spec: GameSpecification,
+    biomechanics?: SessionBiomechanicsSummary
+  ): GameCompletionSummary {
     const metrics = this.getMetrics();
     const completedGoal = metrics.targetsHit >= spec.targets;
 
@@ -131,6 +198,7 @@ export class MetricsCollectorObserver implements GameObserver {
       metrics,
       completedGoal,
       performanceGrade,
+      ...(biomechanics ? { biomechanics } : {}),
     };
   }
 }

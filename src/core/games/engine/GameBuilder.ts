@@ -1,4 +1,5 @@
 import { GameRuntime } from './GameRuntime';
+import { normalizeGameSpecForSingleHandRule } from './rules/singleHandRule';
 import {
   AdaptiveQuadrantSpawnStrategy,
   ComboNeuroScoringStrategy,
@@ -83,22 +84,23 @@ export class GameBuilder {
       throw new Error('GameBuilder: A especificação do jogo (GameSpecification) é obrigatória.');
     }
 
-    // Normaliza valores da especificação
-    const normalizedSpec: GameSpecification = {
+    // Preserva todos os campos da especificação e garante a regra de mão única
+    const normalizedSpec: GameSpecification = normalizeGameSpecForSingleHandRule({
+      ...this.spec,
       game: this.spec.game || 'ReachStars',
       targets: Math.max(1, this.spec.targets || 20),
       duration: Math.max(10, this.spec.duration || 300),
-      movements: this.spec.movements && this.spec.movements.length > 0 ? this.spec.movements : ['right_arm_up'],
+      movements:
+        this.spec.movements && this.spec.movements.length > 0
+          ? this.spec.movements
+          : ['right_arm_up'],
       difficulty: this.spec.difficulty || 'medium',
-      targetType: this.spec.targetType || (this.spec.game === 'ReachStars' ? 'star' : 'orb'),
-      margin: this.spec.margin ?? 0.04,
-      scenarioId: this.spec.scenarioId,
-      scenarioName: this.spec.scenarioName,
-      backgroundUrl: this.spec.backgroundUrl,
+      targetType:
+        this.spec.targetType || (this.spec.game === 'ReachStars' ? 'star' : 'orb'),
+      margin: this.spec.margin ?? 0.028,
       backgroundOpacity: this.spec.backgroundOpacity ?? 0.85,
       cameraOpacity: this.spec.cameraOpacity ?? 0.75,
-      description: this.spec.description,
-    };
+    });
 
     // Aplica Strategies padrão caso não tenham sido customizadas
     const spawnStrategy = this.spawnStrategy ?? new AdaptiveQuadrantSpawnStrategy();

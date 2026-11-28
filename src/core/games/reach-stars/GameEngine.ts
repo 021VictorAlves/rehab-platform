@@ -1,4 +1,7 @@
-import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
+import type { Landmark, NormalizedLandmark } from '@mediapipe/tasks-vision';
+import { LateralidadeService } from '../../motion/LateralidadeService';
+import { BiomechanicsSessionCollector } from '../../tracking/BiomechanicsSessionCollector';
+import type { SessionBiomechanicsSummary } from '../../tracking/BiomechanicsSessionCollector';
 import { Star } from './Star';
 import { CollisionDetector } from './CollisionDetector';
 import { ScoreSystem } from './ScoreSystem';
@@ -16,6 +19,7 @@ import type {
   ScoreEvent,
   Shockwave,
   StarData,
+  TargetLimbMode,
 } from './types';
 
 export class GameEngine {
@@ -28,12 +32,18 @@ export class GameEngine {
   private collisionDetector: CollisionDetector;
   private scoreSystem: ScoreSystem;
   private soundManager: SoundManager;
+  private biomechanicsCollector = new BiomechanicsSessionCollector();
+  private pausedAt: number = 0;
 
   private config: Required<
-    Omit<GameEngineConfig, 'onScoreEvent' | 'onStarCollected' | 'onStateChange' | 'onGameOver'>
+    Omit<
+      GameEngineConfig,
+      'onScoreEvent' | 'onStarCollected' | 'onWrongHandAttempt' | 'onStateChange' | 'onGameOver'
+    >
   > & {
     onScoreEvent?: (event: ScoreEvent) => void;
     onStarCollected?: (star: StarData, hand: HandType) => void;
+    onWrongHandAttempt?: (expectedLimb: 'right' | 'left', attemptedHand: HandType) => void;
     onStateChange?: (state: GameState) => void;
     onGameOver?: (summary: GameSummary) => void;
   };
@@ -41,15 +51,24 @@ export class GameEngine {
   private lastHandCoordinates: HandCoordinates[] = [];
   private lastUpdateTimestamp: number = 0;
   private isProcessingCollision: boolean = false;
+  private spawnCounter: number = 0;
+  private lastWrongHandWarningMs: number = 0;
+  private lastHitTimestamp: number = 0;
+  private lastHitPoint: { x: number; y: number } | null = null;
+  private lastLandmarks: NormalizedLandmark[] = [];
 
   constructor(config?: GameEngineConfig) {
     this.config = {
       gameMode: config?.gameMode ?? 'FREE_PLAY',
+      targetLimbMode: config?.targetLimbMode ?? 'both',
       timeLimitSeconds: config?.timeLimitSeconds ?? 60,
       targetStarCount: config?.targetStarCount ?? 20,
       starRadius: config?.starRadius ?? 0.065,
-      handRadius: config?.handRadius ?? 0.045,
-      collisionMargin: config?.collisionMargin ?? 0.035, // 3.5% margem configurável
+      handRadius: config?.handRadius ?? 0.032,
+      collisionMargin: config?.collisionMargin ?? 0.028, // 2.8% margem configurável
+      spawnGraceMs: config?.spawnGraceMs ?? 450,
+      hitCooldownMs: config?.hitCooldownMs ?? 450,
+      requiredHitFrames: Math.max(1, config?.requiredHitFrames ?? 2),
       maxSimultaneousStars: config?.maxSimultaneousStars ?? 1,
       minReachX: config?.minReachX ?? 0.15,
       maxReachX: config?.maxReachX ?? 0.85,
@@ -60,6 +79,7 @@ export class GameEngine {
       soundVolume: config?.soundVolume ?? 0.6,
       onScoreEvent: config?.onScoreEvent,
       onStarCollected: config?.onStarCollected,
+      onWrongHandAttempt: config?.onWrongHandAttempt,
       onStateChange: config?.onStateChange,
       onGameOver: config?.onGameOver,
     };
@@ -120,6 +140,19 @@ export class GameEngine {
     this.config.enableVisualProximity = enabled;
   }
 
+  public setTargetLimbMode(mode: TargetLimbMode): void {
+    this.config.targetLimbMode = mode;
+    // Respawna estrelas ativas para refletir imediatamente a nova restrição lateral
+    if (this.state === 'PLAYING') {
+      this.stars = this.stars.filter((s) => s.collected);
+      this.ensureStarsCount(this.lastUpdateTimestamp || performance.now(), this.lastLandmarks);
+    }
+  }
+
+  public getTargetLimbMode(): TargetLimbMode {
+    return this.config.targetLimbMode;
+  }
+
   public getStars(): Star[] {
     return this.stars;
   }
@@ -132,19 +165,36 @@ export class GameEngine {
     this.reset(startTime);
     this.state = 'PLAYING';
     this.config.onStateChange?.(this.state);
-    this.ensureStarsCount();
+    this.ensureStarsCount(startTime, this.lastLandmarks);
   }
 
-  public pause(): void {
+  public pause(now = performance.now()): void {
     if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
+      this.pausedAt = now;
+      this.scoreSystem.pause(now);
       this.config.onStateChange?.(this.state);
     }
   }
 
-  public resume(): void {
+  public resume(now = performance.now()): void {
     if (this.state === 'PAUSED') {
+      const pausedDelta = this.pausedAt > 0 ? Math.max(0, now - this.pausedAt) : 0;
+      if (pausedDelta > 0) {
+        for (const star of this.stars) {
+          if (!star.collected) {
+            star.spawnTime += pausedDelta;
+            star.armedAt += pausedDelta;
+          }
+        }
+        if (this.lastHitTimestamp > 0) {
+          this.lastHitTimestamp += pausedDelta;
+        }
+      }
+      this.pausedAt = 0;
+      this.lastUpdateTimestamp = now;
       this.state = 'PLAYING';
+      this.scoreSystem.resume(now);
       this.config.onStateChange?.(this.state);
     }
   }
@@ -155,6 +205,13 @@ export class GameEngine {
     this.shockwaves = [];
     this.floatingTexts = [];
     this.lastHandCoordinates = [];
+    this.lastLandmarks = [];
+    this.lastHitPoint = null;
+    this.lastHitTimestamp = 0;
+    this.lastWrongHandWarningMs = 0;
+    this.spawnCounter = 0;
+    this.pausedAt = 0;
+    this.biomechanicsCollector.reset();
     this.scoreSystem.reset(startTime);
     this.lastUpdateTimestamp = startTime;
     this.isProcessingCollision = false;
@@ -171,23 +228,131 @@ export class GameEngine {
     return summary;
   }
 
-  public spawnStar(): Star {
+  public spawnStar(
+    timestampMs = this.lastUpdateTimestamp || performance.now(),
+    landmarks?: NormalizedLandmark[]
+  ): Star {
+    const mode = this.config.targetLimbMode;
+    let targetLimb: 'right' | 'left' | 'both' = 'both';
+    if (mode === 'right') targetLimb = 'right';
+    else if (mode === 'left') targetLimb = 'left';
+    else if (mode === 'alternate') {
+      targetLimb = this.spawnCounter % 2 === 0 ? 'right' : 'left';
+    }
+    this.spawnCounter += 1;
+
+    const effectiveLandmarks = landmarks ?? this.lastLandmarks;
+    let minX = this.config.minReachX;
+    let maxX = this.config.maxReachX;
+    let minY = this.config.minReachY;
+    let maxY = this.config.maxReachY;
+
+    if (targetLimb !== 'both') {
+      const bounds = LateralidadeService.getInstance().getBodyRelativeTargetBounds(
+        targetLimb,
+        false,
+        effectiveLandmarks
+      );
+      minX = bounds.minX;
+      maxX = bounds.maxX;
+      minY = bounds.minY;
+      maxY = bounds.maxY;
+    }
+
+    const avoidPoints: Array<{ x: number; y: number }> = [];
+    if (effectiveLandmarks.length >= 21) {
+      const hands = this.collisionDetector.extractHandCoordinates(effectiveLandmarks);
+      for (const hand of hands) {
+        avoidPoints.push(
+          hand.center,
+          ...(hand.wrist ? [hand.wrist] : []),
+          ...(hand.index ? [hand.index] : [])
+        );
+      }
+    }
+
+    const activeStars = this.stars.filter((s) => !s.collected);
+    const minHandSafeDist =
+      this.config.starRadius + this.config.handRadius + this.config.collisionMargin + 0.14;
+    const minLastHitDist = 0.2;
+    const minStarDist = this.config.starRadius * 2.4;
+
+    let chosenX = minX + Math.random() * (maxX - minX);
+    let chosenY = minY + Math.random() * (maxY - minY);
+    let bestFallbackScore = -Infinity;
+
+    for (let attempt = 0; attempt < 28; attempt++) {
+      const cx = minX + Math.random() * (maxX - minX);
+      const cy = minY + Math.random() * (maxY - minY);
+
+      let minHandDist = Infinity;
+      for (const pt of avoidPoints) {
+        const d = Math.hypot(cx - pt.x, cy - pt.y);
+        if (d < minHandDist) minHandDist = d;
+      }
+
+      const lastHitDist = this.lastHitPoint
+        ? Math.hypot(cx - this.lastHitPoint.x, cy - this.lastHitPoint.y)
+        : Infinity;
+
+      let minExistingStarDist = Infinity;
+      for (const s of activeStars) {
+        const d = Math.hypot(cx - s.x, cy - s.y);
+        if (d < minExistingStarDist) minExistingStarDist = d;
+      }
+
+      if (
+        minHandDist >= minHandSafeDist &&
+        lastHitDist >= minLastHitDist &&
+        minExistingStarDist >= minStarDist
+      ) {
+        chosenX = cx;
+        chosenY = cy;
+        break;
+      }
+
+      const clearance = Math.min(minHandDist, lastHitDist, minExistingStarDist);
+      if (clearance > bestFallbackScore) {
+        bestFallbackScore = clearance;
+        chosenX = cx;
+        chosenY = cy;
+      }
+    }
+
     const star = Star.spawnRandom({
-      minX: this.config.minReachX,
-      maxX: this.config.maxReachX,
-      minY: this.config.minReachY,
-      maxY: this.config.maxReachY,
+      minX: chosenX,
+      maxX: chosenX,
+      minY: chosenY,
+      maxY: chosenY,
       radius: this.config.starRadius,
+      targetLimb,
+      spawnTime: timestampMs,
+      spawnGraceMs: this.config.spawnGraceMs,
     });
+
+    const immediateOverlapLimit =
+      this.config.starRadius + this.config.handRadius + this.config.collisionMargin + 0.035;
+    if (
+      avoidPoints.some(
+        (pt) => Math.hypot(star.x - pt.x, star.y - pt.y) <= immediateOverlapLimit
+      )
+    ) {
+      star.blockedUntilCleared = true;
+    }
+
     this.stars.push(star);
+    this.biomechanicsCollector.onTargetSpawned(star.targetLimb ?? 'both', 'upper');
     return star;
   }
 
-  private ensureStarsCount(): void {
+  private ensureStarsCount(
+    timestampMs = this.lastUpdateTimestamp || performance.now(),
+    landmarks?: NormalizedLandmark[]
+  ): void {
     const activeCount = this.stars.filter((s) => !s.collected).length;
     const needed = this.config.maxSimultaneousStars - activeCount;
     for (let i = 0; i < needed; i++) {
-      this.spawnStar();
+      this.spawnStar(timestampMs, landmarks);
     }
   }
 
@@ -197,7 +362,8 @@ export class GameEngine {
    */
   public update(
     landmarks: NormalizedLandmark[],
-    timestampMs: number = performance.now()
+    timestampMs: number = performance.now(),
+    poseMeta?: { worldLandmarks?: Landmark[]; rawLandmarks?: NormalizedLandmark[] }
   ): GameStateSnapshot {
     if (this.state !== 'PLAYING') {
       return this.getSnapshot(timestampMs);
@@ -206,6 +372,15 @@ export class GameEngine {
     const rawDt = this.lastUpdateTimestamp > 0 ? timestampMs - this.lastUpdateTimestamp : 16.6;
     const dtMs = Math.max(0, Math.min(rawDt, 100));
     this.lastUpdateTimestamp = timestampMs;
+    this.lastLandmarks = landmarks;
+
+    this.biomechanicsCollector.update(
+      landmarks,
+      poseMeta?.worldLandmarks,
+      poseMeta?.rawLandmarks,
+      timestampMs,
+      'upper'
+    );
 
     // 1. Checagem de término de jogo nos modos específicos
     if (this.config.gameMode === 'TIMED') {
@@ -235,33 +410,129 @@ export class GameEngine {
       }
     }
 
-    // 4. Detecção de Colisão Mãos x Estrelas Ativas
+    // 4. Detecção de Colisão Mãos x Estrelas Ativas (com bloqueio estrito, carência e anti-camping)
     if (!this.isProcessingCollision && handCoords.length > 0) {
       let maxProximity = 0;
+      const activeStars = this.stars.filter((s) => !s.collected);
+      const inGlobalCooldown =
+        this.lastHitTimestamp > 0 && timestampMs - this.lastHitTimestamp < this.config.hitCooldownMs;
 
-      for (const star of this.stars) {
+      for (const star of activeStars) {
         if (star.collected) continue;
 
+        // Passo 1: Carência de armamento pós-spawn
+        if (timestampMs < star.armedAt) {
+          star.hitConfirmFrames = 0;
+          continue;
+        }
+
+        const requiredLimb = star.targetLimb ?? 'both';
+        const clearBandLimit =
+          star.radius + this.config.handRadius + this.config.collisionMargin + 0.035;
+
+        let anyWithinClearBand = false;
+        let wrongHandHit: { handType: HandType; touchPoint: { x: number; y: number } } | null = null;
+        let allowedHandHit: {
+          handType: HandType;
+          touchPoint: { x: number; y: number };
+          distance: number;
+        } | null = null;
+
         for (const hand of handCoords) {
+          const isAllowedHand =
+            requiredLimb === 'both' ||
+            (requiredLimb === 'right' && hand.type === 'right_hand') ||
+            (requiredLimb === 'left' && hand.type === 'left_hand');
+
           const collision = this.collisionDetector.checkHandCoordinates(hand, star);
 
-          if (collision.proximityPercentage && collision.proximityPercentage > maxProximity) {
+          if (collision.distance <= clearBandLimit) {
+            anyWithinClearBand = true;
+          }
+
+          if (
+            isAllowedHand &&
+            !star.blockedUntilCleared &&
+            !inGlobalCooldown &&
+            collision.proximityPercentage &&
+            collision.proximityPercentage > maxProximity
+          ) {
             maxProximity = collision.proximityPercentage;
           }
 
           if (collision.hasCollided && collision.handType) {
+            if (!isAllowedHand) {
+              wrongHandHit = {
+                handType: collision.handType,
+                touchPoint: collision.touchPoint ?? hand.center,
+              };
+            } else if (!allowedHandHit || collision.distance < allowedHandHit.distance) {
+              allowedHandHit = {
+                handType: collision.handType,
+                touchPoint: collision.touchPoint ?? hand.center,
+                distance: collision.distance,
+              };
+            }
+          }
+        }
+
+        // Passo 2: Trava anti-camping (exige saída de todas as mãos se nasceu sobreposta)
+        if (star.blockedUntilCleared) {
+          if (!anyWithinClearBand) {
+            star.blockedUntilCleared = false;
+          } else {
+            star.hitConfirmFrames = 0;
+            continue;
+          }
+        }
+
+        // Passo 3: Cooldown global entre pontuações
+        if (inGlobalCooldown) {
+          star.hitConfirmFrames = 0;
+          continue;
+        }
+
+        // Passo 4: Exclusividade estrita + confirmação por frames consecutivos
+        if (wrongHandHit) {
+          star.hitConfirmFrames = 0;
+          star.wrongHitFlash = 1.0;
+          if (timestampMs - this.lastWrongHandWarningMs > 900) {
+            this.lastWrongHandWarningMs = timestampMs;
+            this.soundManager.playWrongLimbFeedback();
+            this.config.onWrongHandAttempt?.(
+              requiredLimb === 'right' ? 'right' : 'left',
+              wrongHandHit.handType
+            );
+            this.floatingTexts.push({
+              id: `warn_${Date.now()}_${Math.random()}`,
+              text: requiredLimb === 'right' ? '✗ Use MÃO DIREITA!' : '✗ Use MÃO ESQUERDA!',
+              x: star.x,
+              y: Math.max(0.08, star.y - 0.05),
+              color: '#f87171',
+              alpha: 1.0,
+              scale: 1.0,
+              life: 0,
+              maxLife: 900,
+            });
+          }
+        } else if (allowedHandHit) {
+          star.hitConfirmFrames += 1;
+          if (star.hitConfirmFrames >= this.config.requiredHitFrames) {
             this.handleStarCollision(
               star,
-              collision.handType,
-              collision.touchPoint ?? hand.center,
+              allowedHandHit.handType,
+              allowedHandHit.touchPoint,
               timestampMs
             );
+            // Máximo de 1 estrela pontuada por frame (também evita iterar recém-spawnada)
             break;
           }
+        } else {
+          star.hitConfirmFrames = 0;
         }
       }
 
-      // Feedback sonoro de proximidade se mão estiver próxima
+      // Feedback sonoro de proximidade apenas para a mão permitida
       if (maxProximity > 75) {
         this.soundManager.playProximityFeedback(maxProximity / 100);
       }
@@ -273,7 +544,7 @@ export class GameEngine {
     this.updateFloatingTexts(dtMs);
 
     // 6. Garante a contagem correta de estrelas ativas
-    this.ensureStarsCount();
+    this.ensureStarsCount(timestampMs, landmarks);
 
     return this.getSnapshot(timestampMs);
   }
@@ -294,6 +565,8 @@ export class GameEngine {
     timestampMs: number
   ): void {
     this.isProcessingCollision = true;
+    this.lastHitTimestamp = timestampMs;
+    this.lastHitPoint = { x: star.x, y: star.y };
 
     // 1. Coleta e inicia animação visual na estrela
     star.collect(hand, timestampMs);
@@ -301,6 +574,7 @@ export class GameEngine {
     // 2. Pontuação e Combo
     const scoreEvent = this.scoreSystem.recordHit(star, hand, timestampMs);
     scoreEvent.touchPoint = touchPoint;
+    this.biomechanicsCollector.recordTargetHit(hand, scoreEvent.reactionTimeMs);
 
     // 3. Feedback Sonoro Rico
     const isGolden = star.starType === 'golden';
@@ -322,8 +596,8 @@ export class GameEngine {
     this.config.onScoreEvent?.(scoreEvent);
     this.config.onStarCollected?.(star.toJSON(), hand);
 
-    // 8. Spawna nova estrela para continuidade imediata do treino
-    this.spawnStar();
+    // 8. Spawna nova estrela com referência temporal e pose atualizada
+    this.spawnStar(timestampMs, this.lastLandmarks);
 
     this.isProcessingCollision = false;
   }
@@ -464,8 +738,9 @@ export class GameEngine {
     }
 
     // 2. Estrelas ativas e animações de coleta
+    const renderTimeMs = this.lastUpdateTimestamp || performance.now();
     for (const star of this.stars) {
-      star.render(ctx, width, height);
+      star.render(ctx, width, height, renderTimeMs);
     }
 
     // 3. Ondas de Choque (Shockwaves)
@@ -493,11 +768,12 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // 5. Textos flutuantes de pontuação (desespelhados para leitura natural)
+    // 5. Textos flutuantes de pontuação (desespelhados apenas quando o overlay estiver espelhado)
+    const isMirrored = LateralidadeService.getInstance().getCalibration().isMirrored;
     for (const ft of this.floatingTexts) {
       ctx.save();
       ctx.translate(ft.x * width, ft.y * height);
-      ctx.scale(-1, 1); // Desfaz espelhamento do CSS overlay
+      if (isMirrored) ctx.scale(-1, 1);
       ctx.globalAlpha = ft.alpha;
       ctx.fillStyle = ft.color;
       ctx.shadowColor = ft.color;
@@ -605,11 +881,12 @@ export class GameEngine {
         ctx.stroke();
       }
 
-      // 4. Badge flutuante de lateralidade anatômica (desespelhado)
+      // 4. Badge flutuante de lateralidade anatômica (desespelhado somente se overlay estiver espelhado)
+      const isMirrored = LateralidadeService.getInstance().getCalibration().isMirrored;
       ctx.save();
       ctx.translate(cx, cy - baseRadiusPx - 14);
-      ctx.scale(-1, 1); // Desfaz espelhamento do CSS overlay
-      const badgeW = 82;
+      if (isMirrored) ctx.scale(-1, 1);
+      const badgeW = 86;
       const badgeH = 18;
       ctx.fillStyle = mainColor;
       ctx.beginPath();
@@ -651,6 +928,10 @@ export class GameEngine {
     };
   }
 
+  public getBiomechanicsSummary(): SessionBiomechanicsSummary {
+    return this.biomechanicsCollector.getSummary();
+  }
+
   public getSummary(endTime: number = performance.now()): GameSummary {
     const metrics = this.scoreSystem.getMetrics(endTime);
     const minutes = Math.floor(metrics.elapsedSeconds / 60);
@@ -671,6 +952,7 @@ export class GameEngine {
       completedAt: new Date().toISOString(),
       durationFormatted,
       performanceGrade,
+      biomechanics: this.biomechanicsCollector.getSummary(),
     };
   }
 }

@@ -10,9 +10,9 @@ export class CollisionDetector {
   private useMultiPoint: boolean;
 
   constructor(options?: Partial<CollisionConfig>) {
-    this.handRadius = options?.handRadius ?? 0.045;
-    this.minConfidence = options?.minConfidence ?? 0.35;
-    this.margin = options?.margin ?? 0.035; // Margem extra configurável (ex: 3.5%)
+    this.handRadius = options?.handRadius ?? 0.032;
+    this.minConfidence = options?.minConfidence ?? 0.45;
+    this.margin = options?.margin ?? 0.028;
     this.useMultiPoint = options?.useMultiPoint ?? true;
   }
 
@@ -37,100 +37,57 @@ export class CollisionDetector {
   }
 
   /**
-   * Extração completa das coordenadas anatômicas das mãos a partir dos landmarks do MediaPipe:
-   * Punho (15/16), Polegar (21/22), Indicador (19/20) e Mínimo (17/18)
+   * Extração completa e protegida das coordenadas anatômicas das mãos via LateralidadeService:
+   * Respeita calibração, inversão de câmera e proteção contra sobreposição de mão fantasma.
    */
   public extractHandCoordinates(landmarks: NormalizedLandmark[]): HandCoordinates[] {
     const hands: HandCoordinates[] = [];
-    const indices = LateralidadeService.getInstance().getEffectiveIndices();
+    const lateralidade = LateralidadeService.getInstance();
+    const indices = lateralidade.getEffectiveIndices();
 
-    // 1. Mão Esquerda Efetiva
-    const leftCoords = this.buildHandCoordinates(
-      'left_hand',
-      landmarks[indices.leftWrist],
-      landmarks[indices.leftIndex],
-      landmarks[indices.leftThumb],
-      landmarks[indices.leftPinky]
-    );
-    if (leftCoords) {
-      hands.push(leftCoords);
-    }
+    const buildFromSide = (side: 'left' | 'right'): HandCoordinates | null => {
+      const point = lateralidade.getHandPoint(landmarks, side, this.minConfidence);
+      if (!point) return null;
 
-    // 2. Mão Direita Efetiva
-    const rightCoords = this.buildHandCoordinates(
-      'right_hand',
-      landmarks[indices.rightWrist],
-      landmarks[indices.rightIndex],
-      landmarks[indices.rightThumb],
-      landmarks[indices.rightPinky]
-    );
-    if (rightCoords) {
-      hands.push(rightCoords);
-    }
+      const type: HandType = side === 'left' ? 'left_hand' : 'right_hand';
+      const wristLm = landmarks[side === 'left' ? indices.leftWrist : indices.rightWrist];
+      const indexLm = landmarks[side === 'left' ? indices.leftIndex : indices.rightIndex];
+      const thumbLm = landmarks[side === 'left' ? indices.leftThumb : indices.rightThumb];
+      const pinkyLm = landmarks[side === 'left' ? indices.leftPinky : indices.rightPinky];
+
+      return {
+        type,
+        wrist: {
+          x: wristLm?.x ?? point.x,
+          y: wristLm?.y ?? point.y,
+          confidence: point.confidence,
+        },
+        index:
+          indexLm && (indexLm.visibility ?? 1.0) >= this.minConfidence
+            ? { x: indexLm.x, y: indexLm.y, confidence: indexLm.visibility ?? 1.0 }
+            : undefined,
+        thumb:
+          thumbLm && (thumbLm.visibility ?? 1.0) >= this.minConfidence
+            ? { x: thumbLm.x, y: thumbLm.y, confidence: thumbLm.visibility ?? 1.0 }
+            : undefined,
+        pinky:
+          pinkyLm && (pinkyLm.visibility ?? 1.0) >= this.minConfidence
+            ? { x: pinkyLm.x, y: pinkyLm.y, confidence: pinkyLm.visibility ?? 1.0 }
+            : undefined,
+        center: { x: point.x, y: point.y },
+        keyPoints: point.keyPoints,
+        radius: this.handRadius,
+        confidence: point.confidence,
+      };
+    };
+
+    const leftCoords = buildFromSide('left');
+    if (leftCoords) hands.push(leftCoords);
+
+    const rightCoords = buildFromSide('right');
+    if (rightCoords) hands.push(rightCoords);
 
     return hands;
-  }
-
-  private buildHandCoordinates(
-    type: HandType,
-    wrist?: NormalizedLandmark,
-    index?: NormalizedLandmark,
-    thumb?: NormalizedLandmark,
-    pinky?: NormalizedLandmark
-  ): HandCoordinates | null {
-    if (!wrist || (wrist.visibility ?? 1.0) < this.minConfidence) {
-      return null;
-    }
-
-    const keyPoints: Array<{ x: number; y: number }> = [{ x: wrist.x, y: wrist.y }];
-    let sumX = wrist.x;
-    let sumY = wrist.y;
-    let validCount = 1;
-
-    let indexData: { x: number; y: number; confidence: number } | undefined;
-    if (index && (index.visibility ?? 1.0) >= this.minConfidence) {
-      indexData = { x: index.x, y: index.y, confidence: index.visibility ?? 1.0 };
-      keyPoints.push({ x: index.x, y: index.y });
-      sumX += index.x;
-      sumY += index.y;
-      validCount++;
-    }
-
-    let thumbData: { x: number; y: number; confidence: number } | undefined;
-    if (thumb && (thumb.visibility ?? 1.0) >= this.minConfidence) {
-      thumbData = { x: thumb.x, y: thumb.y, confidence: thumb.visibility ?? 1.0 };
-      keyPoints.push({ x: thumb.x, y: thumb.y });
-      sumX += thumb.x;
-      sumY += thumb.y;
-      validCount++;
-    }
-
-    let pinkyData: { x: number; y: number; confidence: number } | undefined;
-    if (pinky && (pinky.visibility ?? 1.0) >= this.minConfidence) {
-      pinkyData = { x: pinky.x, y: pinky.y, confidence: pinky.visibility ?? 1.0 };
-      keyPoints.push({ x: pinky.x, y: pinky.y });
-      sumX += pinky.x;
-      sumY += pinky.y;
-      validCount++;
-    }
-
-    // Centroide da palma da mão
-    const center = {
-      x: sumX / validCount,
-      y: sumY / validCount,
-    };
-
-    return {
-      type,
-      wrist: { x: wrist.x, y: wrist.y, confidence: wrist.visibility ?? 1.0 },
-      index: indexData,
-      thumb: thumbData,
-      pinky: pinkyData,
-      center,
-      keyPoints,
-      radius: this.handRadius,
-      confidence: wrist.visibility ?? 1.0,
-    };
   }
 
   /**
@@ -161,10 +118,14 @@ export class CollisionDetector {
     let closestPoint = hand.center;
     let hasCollided = false;
 
-    // Se multi-ponto estiver ativado, avalia todos os pontos da mão (dedos, punho e centro)
-    const pointsToCheck = this.useMultiPoint
-      ? [hand.center, ...hand.keyPoints]
-      : [hand.center];
+    const rawPoints = [
+      hand.center,
+      ...(hand.wrist ? [hand.wrist] : []),
+      ...(hand.index ? [hand.index] : []),
+    ];
+    const primaryPoints =
+      rawPoints.length > 1 ? rawPoints : [hand.center, ...hand.keyPoints.slice(0, 2)];
+    const pointsToCheck = this.useMultiPoint ? primaryPoints : [hand.center];
 
     for (const pt of pointsToCheck) {
       const dx = pt.x - star.x;
@@ -183,7 +144,6 @@ export class CollisionDetector {
       }
     }
 
-    // Calcula a porcentagem de proximidade (0% longe -> 100% tocando)
     const proximityPercentage = Math.max(
       0,
       Math.min(

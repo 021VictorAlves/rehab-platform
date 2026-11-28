@@ -236,6 +236,55 @@ export class DatabaseService {
     return this.deleteItem('sessions', id);
   }
 
+  public async getSessionsByPatientId(patientId: string): Promise<SessionEntity[]> {
+    const all = await this.getAllSessions();
+    return all.filter((s) => s.patientId === patientId);
+  }
+
+  public async deleteSessionsByPatientId(patientId: string): Promise<number> {
+    const matching = await this.getSessionsByPatientId(patientId);
+    if (matching.length === 0) return 0;
+
+    const sessionIds = new Set(matching.map((s) => s.id));
+    const [allMetrics, allScores] = await Promise.all([
+      this.getAllItems<MetricEntity>('metrics'),
+      this.getAllItems<ScoreEntity>('scores'),
+    ]);
+    const metricIds = allMetrics.filter((m) => sessionIds.has(m.sessionId)).map((m) => m.id);
+    const scoreIds = allScores
+      .filter((s) => Boolean(s.sessionId && sessionIds.has(s.sessionId)))
+      .map((s) => s.id);
+
+    const db = await this.initDatabase();
+    if (!db) {
+      for (const sid of sessionIds) this.inMemoryStores.sessions.delete(sid);
+      for (const mid of metricIds) this.inMemoryStores.metrics.delete(mid);
+      for (const scid of scoreIds) this.inMemoryStores.scores.delete(scid);
+      return sessionIds.size;
+    }
+
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(['sessions', 'metrics', 'scores'], 'readwrite');
+        const sessStore = tx.objectStore('sessions');
+        const metStore = tx.objectStore('metrics');
+        const scoreStore = tx.objectStore('scores');
+
+        for (const sid of sessionIds) sessStore.delete(sid);
+        for (const mid of metricIds) metStore.delete(mid);
+        for (const scid of scoreIds) scoreStore.delete(scid);
+
+        tx.oncomplete = () => resolve(sessionIds.size);
+        tx.onerror = () => resolve(0);
+      } catch {
+        for (const sid of sessionIds) this.inMemoryStores.sessions.delete(sid);
+        for (const mid of metricIds) this.inMemoryStores.metrics.delete(mid);
+        for (const scid of scoreIds) this.inMemoryStores.scores.delete(scid);
+        resolve(sessionIds.size);
+      }
+    });
+  }
+
   // ==========================================
   // 3. MÉTRICAS
   // ==========================================
@@ -245,15 +294,60 @@ export class DatabaseService {
   }
 
   public async saveMetricsBatch(metrics: MetricEntity[]): Promise<MetricEntity[]> {
-    for (const metric of metrics) {
-      await this.saveMetric(metric);
+    if (metrics.length === 0) return metrics;
+    const db = await this.initDatabase();
+
+    if (!db) {
+      for (const metric of metrics) {
+        this.inMemoryStores.metrics.set(metric.id, metric);
+      }
+      return metrics;
     }
-    return metrics;
+
+    return new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction('metrics', 'readwrite');
+        const store = tx.objectStore('metrics');
+        for (const metric of metrics) {
+          store.put(metric);
+        }
+        tx.oncomplete = () => resolve(metrics);
+        tx.onerror = () => reject(tx.error);
+      } catch {
+        for (const metric of metrics) {
+          this.inMemoryStores.metrics.set(metric.id, metric);
+        }
+        resolve(metrics);
+      }
+    });
   }
 
   public async getMetricsBySessionId(sessionId: string): Promise<MetricEntity[]> {
-    const all = await this.getAllItems<MetricEntity>('metrics');
-    return all.filter((m) => m.sessionId === sessionId);
+    const db = await this.initDatabase();
+
+    if (!db) {
+      return Array.from(this.inMemoryStores.metrics.values()).filter(
+        (m): m is MetricEntity => (m as MetricEntity).sessionId === sessionId
+      );
+    }
+
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('metrics', 'readonly');
+        const store = tx.objectStore('metrics');
+        const index = store.index('sessionId');
+        const req = index.getAll(sessionId);
+
+        req.onsuccess = () => resolve((req.result as MetricEntity[]) ?? []);
+        req.onerror = () => resolve([]);
+      } catch {
+        resolve(
+          Array.from(this.inMemoryStores.metrics.values()).filter(
+            (m): m is MetricEntity => (m as MetricEntity).sessionId === sessionId
+          )
+        );
+      }
+    });
   }
 
   public async getAllMetrics(): Promise<MetricEntity[]> {
@@ -269,8 +363,31 @@ export class DatabaseService {
   }
 
   public async getScoresByGameType(gameType: string): Promise<ScoreEntity[]> {
-    const all = await this.getAllItems<ScoreEntity>('scores');
-    return all.filter((s) => s.gameType === gameType);
+    const db = await this.initDatabase();
+
+    if (!db) {
+      return Array.from(this.inMemoryStores.scores.values()).filter(
+        (s): s is ScoreEntity => (s as ScoreEntity).gameType === gameType
+      );
+    }
+
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('scores', 'readonly');
+        const store = tx.objectStore('scores');
+        const index = store.index('gameType');
+        const req = index.getAll(gameType);
+
+        req.onsuccess = () => resolve((req.result as ScoreEntity[]) ?? []);
+        req.onerror = () => resolve([]);
+      } catch {
+        resolve(
+          Array.from(this.inMemoryStores.scores.values()).filter(
+            (s): s is ScoreEntity => (s as ScoreEntity).gameType === gameType
+          )
+        );
+      }
+    });
   }
 
   public async getAllScores(): Promise<ScoreEntity[]> {

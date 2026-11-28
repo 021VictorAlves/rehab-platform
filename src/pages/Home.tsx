@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Activity, Brain, Play, Sparkles, Layers, Sliders, Image as ImageIcon, HeartPulse } from 'lucide-react';
+import { Activity, Brain, Play, Sparkles, Layers, Sliders, Image as ImageIcon, HeartPulse, Users, Hand } from 'lucide-react';
 import { AiPrescriptionModal } from '../components/ai';
 import { AiGameEngineModal, CriadorJogosModal, CatalogoJogosModal } from '../components/games';
+import { PatientManagerModal, PrivacyConsentBanner } from '../components/patients';
+import { CATALOGO_JOGOS_TERAPEUTICOS } from '../core/games/catalog';
+import { PatientProfileService } from '../core/patients';
+import type { PatientRecord } from '../core/patients';
 import type { GameSpecification } from '../core/games/engine';
 
 export function Home() {
@@ -11,6 +15,16 @@ export function Home() {
   const [isAiGameModalOpen, setIsAiGameModalOpen] = useState<boolean>(false);
   const [isCriadorModalOpen, setIsCriadorModalOpen] = useState<boolean>(false);
   const [isCatalogoModalOpen, setIsCatalogoModalOpen] = useState<boolean>(false);
+  const [isPatientsModalOpen, setIsPatientsModalOpen] = useState<boolean>(false);
+  const [activePatient, setActivePatient] = useState<PatientRecord | null>(() =>
+    PatientProfileService.getInstance().getActivePatient()
+  );
+
+  useEffect(() => {
+    return PatientProfileService.getInstance().subscribe(() => {
+      setActivePatient(PatientProfileService.getInstance().getActivePatient());
+    });
+  }, []);
 
   const handleLaunchDynamicGame = (spec: GameSpecification) => {
     navigate('/game', { state: { dynamicGameSpec: spec } });
@@ -18,8 +32,46 @@ export function Home() {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-gradient-to-br from-indigo-50 to-blue-100">
-      <div className="max-w-4xl text-center space-y-8 bg-white p-12 rounded-3xl shadow-xl">
-        <div className="flex justify-center space-x-4 text-blue-600 mb-8">
+      <div className="max-w-4xl w-full text-center space-y-6 bg-white p-8 sm:p-12 rounded-3xl shadow-xl">
+        {/* Barra de Privacidade LGPD */}
+        <PrivacyConsentBanner />
+
+        {/* Seletor Rápido do Paciente Ativo */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 text-white px-4 py-3 rounded-2xl border border-slate-800 text-left">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shrink-0">
+              <Users size={18} />
+            </div>
+            <div className="min-w-0">
+              <span className="text-[11px] uppercase tracking-wider font-bold text-slate-400 block leading-none">
+                Paciente Ativo (Isolamento Local LGPD)
+              </span>
+              {activePatient ? (
+                <p className="text-sm font-bold text-white truncate mt-1">
+                  {activePatient.displayName}{' '}
+                  <span className="text-xs font-mono text-sky-300 font-semibold">
+                    ({activePatient.code}) • {activePatient.condition}
+                  </span>
+                </p>
+              ) : (
+                <p className="text-xs text-slate-300 mt-1">
+                  Modo livre sem vínculo — selecione ou cadastre um paciente para separar métricas e laudos.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsPatientsModalOpen(true)}
+            className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0"
+          >
+            <Users size={14} />
+            <span>{activePatient ? 'Trocar / Gerenciar' : 'Gerenciar Pacientes'}</span>
+          </button>
+        </div>
+
+        <div className="flex justify-center space-x-4 text-blue-600 pt-2">
           <Activity size={48} />
           <Brain size={48} />
         </div>
@@ -65,7 +117,16 @@ export function Home() {
             className="w-full sm:w-auto px-6 py-4 bg-gradient-to-r from-rose-600 via-pink-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white rounded-full font-bold text-base transition-all transform hover:scale-105 shadow-xl flex items-center justify-center space-x-2 shadow-rose-600/30 ring-2 ring-rose-400/40"
           >
             <HeartPulse size={20} className="text-amber-200" />
-            <span>Catálogo de Jogos (11 Prontos)</span>
+            <span>Catálogo de Jogos ({CATALOGO_JOGOS_TERAPEUTICOS.length} Prontos)</span>
+          </button>
+
+          {/* Botão: Reabilitação Fina de Mãos & Dedos (21 landmarks estilo Leap Motion) */}
+          <button
+            onClick={() => navigate('/hand-rehab')}
+            className="w-full sm:w-auto px-6 py-4 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white rounded-full font-bold text-base transition-all transform hover:scale-105 shadow-lg flex items-center justify-center space-x-2 shadow-teal-600/25"
+          >
+            <Hand size={20} className="text-teal-200" />
+            <span>Mãos &amp; Dedos (21 pts)</span>
           </button>
 
           {/* Botão: Criador de Jogos / Estúdio de Gameterapia */}
@@ -137,6 +198,13 @@ export function Home() {
         isOpen={isCatalogoModalOpen}
         onClose={() => setIsCatalogoModalOpen(false)}
         onLaunchGame={handleLaunchDynamicGame}
+      />
+
+      {/* Modal de Perfis de Pacientes (LGPD) */}
+      <PatientManagerModal
+        isOpen={isPatientsModalOpen}
+        onClose={() => setIsPatientsModalOpen(false)}
+        onPatientChanged={setActivePatient}
       />
     </div>
   );

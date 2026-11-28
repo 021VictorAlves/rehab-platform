@@ -11,7 +11,9 @@ import {
 } from 'lucide-react';
 import { CATALOGO_JOGOS_TERAPEUTICOS } from '../../core/games/catalog';
 import type { CatalogGameItem, ClinicalCategory } from '../../core/games/catalog';
-import type { GameSpecification } from '../../core/games/engine';
+import type { BallMotionMode, BallSpeed, GameSpecification } from '../../core/games/engine';
+import { sanitizeBackgroundUrl } from '../../core/security';
+import { useAccessibleModal } from '../common/useAccessibleModal';
 
 export interface CatalogoJogosModalProps {
   isOpen: boolean;
@@ -20,8 +22,11 @@ export interface CatalogoJogosModalProps {
 }
 
 export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJogosModalProps) {
+  const dialogRef = useAccessibleModal(isOpen, onClose);
   const [activeCategory, setActiveCategory] = useState<ClinicalCategory>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [soccerMotionMode, setSoccerMotionMode] = useState<BallMotionMode>('static');
+  const [soccerBallSpeed, setSoccerBallSpeed] = useState<BallSpeed>('normal');
 
   const filteredGames = useMemo(() => {
     return CATALOGO_JOGOS_TERAPEUTICOS.filter((item) => {
@@ -38,7 +43,35 @@ export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJo
     });
   }, [activeCategory, searchTerm]);
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<ClinicalCategory, number> = {
+      ALL: CATALOGO_JOGOS_TERAPEUTICOS.length,
+      SOCCER_PROJECTOR: 0,
+      AVC_UPPER: 0,
+      PARKINSON: 0,
+      FINE_MOTOR: 0,
+      RELAXATION: 0,
+    };
+    for (const item of CATALOGO_JOGOS_TERAPEUTICOS) {
+      counts[item.category] = (counts[item.category] || 0) + 1;
+    }
+    return counts;
+  }, []);
+
   if (!isOpen) return null;
+
+  const getMechanicLabel = (mechanic?: string): string | null => {
+    switch (mechanic) {
+      case 'hold':
+        return 'Isometria 2s';
+      case 'trace':
+        return 'Trajeto Guiado';
+      case 'go_nogo':
+        return 'Go / No-Go';
+      default:
+        return null;
+    }
+  };
 
   const getTargetIcon = (type?: string) => {
     switch (type) {
@@ -77,8 +110,17 @@ export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJo
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
-      <div className="w-full max-w-5xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 relative text-white space-y-6 max-h-[92vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Catálogo Clínico de Gameterapia"
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-5xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 relative text-white space-y-6 max-h-[92vh] overflow-y-auto focus:outline-none"
+      >
         {/* Botão Fechar */}
         <button
           onClick={onClose}
@@ -96,7 +138,7 @@ export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJo
             <h2 className="text-xl font-bold flex items-center gap-2">
               <span>Catálogo Clínico de Gameterapia</span>
               <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                11 Jogos Prontos
+                {categoryCounts.ALL} Jogos Prontos
               </span>
             </h2>
             <p className="text-xs text-slate-400">
@@ -129,7 +171,7 @@ export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJo
                   : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
               }`}
             >
-              Todos (11)
+              Todos ({categoryCounts.ALL})
             </button>
             <button
               onClick={() => setActiveCategory('SOCCER_PROJECTOR')}
@@ -139,7 +181,7 @@ export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJo
                   : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
               }`}
             >
-              ⚽ Futebol & Projetor (3)
+              ⚽ Futebol & Projetor ({categoryCounts.SOCCER_PROJECTOR})
             </button>
             <button
               onClick={() => setActiveCategory('AVC_UPPER')}
@@ -149,7 +191,7 @@ export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJo
                   : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
               }`}
             >
-              🧠 AVC / Membro Superior (4)
+              🧠 AVC / Membro Superior ({categoryCounts.AVC_UPPER})
             </button>
             <button
               onClick={() => setActiveCategory('PARKINSON')}
@@ -159,7 +201,7 @@ export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJo
                   : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
               }`}
             >
-              🌊 Parkinson / Tremores (2)
+              🌊 Parkinson / Cognitivo ({categoryCounts.PARKINSON})
             </button>
             <button
               onClick={() => setActiveCategory('FINE_MOTOR')}
@@ -169,10 +211,82 @@ export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJo
                   : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
               }`}
             >
-              💎 Precisão & Postura (2)
+              💎 Precisão & Postura ({categoryCounts.FINE_MOTOR + categoryCounts.RELAXATION})
             </button>
           </div>
         </div>
+
+        {/* Seletor de Dinâmica da Bola (visível apenas quando há jogos de Futebol listados) */}
+        {filteredGames.some((item) => item.spec.targetType === 'soccer') && (
+          <div className="p-3.5 rounded-2xl bg-emerald-950/40 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="text-base">⚽</span>
+              <div>
+                <span className="font-bold text-emerald-300 flex items-center gap-2">
+                  <span>Futebol Terapêutico • Dinâmica da Bola</span>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                    Opção de Teste
+                  </span>
+                </span>
+                <p className="text-[11px] text-slate-400">
+                  Defesa com luvas no goleiro ou chute parabólico na rede em câmera ao vivo.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setSoccerMotionMode('static')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                    soccerMotionMode === 'static'
+                      ? 'bg-emerald-600 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Bola Parada
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSoccerMotionMode('moving')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                    soccerMotionMode === 'moving'
+                      ? 'bg-amber-500 text-slate-950 shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Bola em Movimento
+                </button>
+              </div>
+
+              {soccerMotionMode === 'moving' && (
+                <div className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
+                  {(
+                    [
+                      { id: 'slow', label: 'Lenta' },
+                      { id: 'normal', label: 'Normal' },
+                      { id: 'fast', label: 'Rápida' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setSoccerBallSpeed(opt.id)}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                        soccerBallSpeed === opt.id
+                          ? 'bg-sky-500 text-slate-950 shadow'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Grade de Jogos */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[60vh] overflow-y-auto pr-1">
@@ -183,13 +297,25 @@ export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJo
             >
               {/* Miniatura do Cenário no Topo */}
               <div className="relative h-28 rounded-xl overflow-hidden bg-slate-900 border border-slate-800/80 flex items-center justify-center">
-                {item.spec.backgroundUrl && (
+                {sanitizeBackgroundUrl(item.spec.backgroundUrl) && (
                   <div
-                    className="absolute inset-0 bg-cover bg-center opacity-65 group-hover:scale-105 transition-transform duration-500"
-                    style={{ backgroundImage: `url(${item.spec.backgroundUrl})` }}
+                    className="absolute inset-0 bg-cover bg-center opacity-90 group-hover:scale-105 transition-transform duration-500"
+                    style={{ backgroundImage: `url(${sanitizeBackgroundUrl(item.spec.backgroundUrl)})` }}
                   />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/30 to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
+
+                {/* Selo Fundo Virtual estilo Teams + Mecânica */}
+                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-10">
+                  <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-slate-950/75 text-sky-300 border border-sky-400/40 backdrop-blur-md">
+                    Fundo Virtual
+                  </span>
+                  {getMechanicLabel(item.spec.mechanic) && (
+                    <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-950/85 text-emerald-300 border border-emerald-400/40 backdrop-blur-md">
+                      {getMechanicLabel(item.spec.mechanic)}
+                    </span>
+                  )}
+                </div>
 
                 {/* Ícone Grande do Alvo Animado */}
                 <div className="relative z-10 text-3xl filter drop-shadow-lg">
@@ -245,7 +371,15 @@ export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJo
 
                 <button
                   onClick={() => {
-                    onLaunchGame(item.spec);
+                    const specToLaunch =
+                      item.spec.targetType === 'soccer'
+                        ? {
+                            ...item.spec,
+                            ballMotionMode: soccerMotionMode,
+                            ballSpeed: soccerBallSpeed,
+                          }
+                        : item.spec;
+                    onLaunchGame(specToLaunch);
                     onClose();
                   }}
                   className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-orange-500/20 transition-all transform hover:scale-105 active:scale-95"
@@ -262,7 +396,7 @@ export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJo
         <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
           <div className="flex items-center gap-2">
             <Activity size={14} className="text-amber-400" />
-            <span>Todos os 11 jogos rodam nativamente a 60 FPS sem exigir GPU dedicada.</span>
+            <span>Todos os {categoryCounts.ALL} jogos possuem cenários com Fundo Virtual (estilo Teams) e rodam nativamente sem GPU dedicada.</span>
           </div>
           <button
             onClick={onClose}

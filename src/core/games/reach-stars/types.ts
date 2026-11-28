@@ -1,6 +1,10 @@
+import type { SessionBiomechanicsSummary } from '../../tracking/BiomechanicsSessionCollector';
+
 export type GameState = 'IDLE' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 
 export type HandType = 'left_hand' | 'right_hand';
+
+export type TargetLimbMode = 'both' | 'right' | 'left' | 'alternate';
 
 export type StarType = 'standard' | 'golden' | 'bonus';
 
@@ -17,6 +21,7 @@ export interface StarData {
   collectedBy?: HandType;
   collectedAt?: number;
   starType: StarType;
+  targetLimb?: 'right' | 'left' | 'both';
   pulsePhase: number;
 }
 
@@ -124,11 +129,15 @@ export interface CollisionConfig {
 
 export interface GameEngineConfig {
   gameMode?: 'FREE_PLAY' | 'TIMED' | 'TARGET_COUNT';
+  targetLimbMode?: TargetLimbMode; // 'both' | 'right' | 'left' | 'alternate' (bloqueio estrito de lateralidade)
   timeLimitSeconds?: number;     // Para modo TIMED (padrão: 60s)
   targetStarCount?: number;      // Para modo TARGET_COUNT (padrão: 20)
   starRadius?: number;           // Raio normalizado da estrela (padrão: 0.065)
-  handRadius?: number;           // Raio de colisão da mão (padrão: 0.045)
-  collisionMargin?: number;      // Margem adicional de tolerância de colisão (padrão: 0.035)
+  handRadius?: number;           // Raio de colisão da mão (padrão: 0.032)
+  collisionMargin?: number;      // Margem adicional de tolerância de colisão (padrão: 0.028)
+  spawnGraceMs?: number;         // Carência mínima após o spawn antes de pontuar (padrão: 450ms)
+  hitCooldownMs?: number;        // Intervalo mínimo global entre pontuações consecutivas (padrão: 450ms)
+  requiredHitFrames?: number;    // Frames consecutivos necessários dentro do alvo (padrão: 2)
   maxSimultaneousStars?: number; // Estrelas simultâneas na tela (padrão: 1 ou 2)
   minReachX?: number;            // Limite mínimo X da zona de alcance (padrão: 0.15)
   maxReachX?: number;            // Limite máximo X da zona de alcance (padrão: 0.85)
@@ -139,6 +148,7 @@ export interface GameEngineConfig {
   soundVolume?: number;          // Volume do áudio (0.0 a 1.0)
   onScoreEvent?: (event: ScoreEvent) => void;
   onStarCollected?: (star: StarData, hand: HandType) => void;
+  onWrongHandAttempt?: (expectedLimb: 'right' | 'left', attemptedHand: HandType) => void;
   onStateChange?: (state: GameState) => void;
   onGameOver?: (summary: GameSummary) => void;
 }
@@ -157,4 +167,5 @@ export interface GameSummary {
   completedAt: string;
   durationFormatted: string;
   performanceGrade: 'S' | 'A' | 'B' | 'C';
+  biomechanics?: SessionBiomechanicsSummary;
 }

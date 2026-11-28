@@ -7,8 +7,9 @@ import {
   Radio,
   Sparkles,
   Zap,
+  Hand,
 } from 'lucide-react';
-import type { GameEngine } from '../../core/games/reach-stars';
+import type { GameEngine, TargetLimbMode } from '../../core/games/reach-stars';
 
 interface ReachStarsControlsProps {
   engine: GameEngine;
@@ -17,6 +18,7 @@ interface ReachStarsControlsProps {
 
 export function ReachStarsControls({ engine, onConfigChange }: ReachStarsControlsProps) {
   const [margin, setMargin] = useState<number>(engine.getCollisionMargin());
+  const [targetLimbMode, setTargetLimbMode] = useState<TargetLimbMode>(engine.getTargetLimbMode());
   const [soundEnabled, setSoundEnabled] = useState<boolean>(engine.isSoundEnabled());
   const [volume, setVolume] = useState<number>(engine.getSoundManager().getVolume());
   const [proximityVisual, setProximityVisual] = useState<boolean>(true);
@@ -25,6 +27,12 @@ export function ReachStarsControls({ engine, onConfigChange }: ReachStarsControl
   const handleMarginChange = (val: number) => {
     setMargin(val);
     engine.setCollisionMargin(val);
+    onConfigChange?.();
+  };
+
+  const handleLimbModeChange = (mode: TargetLimbMode) => {
+    setTargetLimbMode(mode);
+    engine.setTargetLimbMode(mode);
     onConfigChange?.();
   };
 
@@ -59,7 +67,7 @@ export function ReachStarsControls({ engine, onConfigChange }: ReachStarsControl
         <div className="flex items-center gap-2">
           <Sliders className="w-4 h-4 text-amber-400" />
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-            Ajustes de Colisão & Feedback
+            Ajustes de Colisão & Lateralidade
           </h4>
         </div>
         <button
@@ -70,7 +78,38 @@ export function ReachStarsControls({ engine, onConfigChange }: ReachStarsControl
         </button>
       </div>
 
-      {/* Margem de Tolerância Configurável (Sempre visível ou expandida) */}
+      {/* Seletor de Membro Alvo (Bloqueio Estrito D/E) */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-slate-300 font-medium flex items-center gap-1.5">
+            <Hand className="w-3.5 h-3.5 text-orange-400" />
+            Mão Permitida (Bloqueio Estrito):
+          </span>
+        </div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {[
+            { id: 'both' as TargetLimbMode, label: 'Ambas', activeClass: 'bg-indigo-500/25 text-indigo-300 border-indigo-500/60' },
+            { id: 'right' as TargetLimbMode, label: 'Direita', activeClass: 'bg-orange-500/25 text-orange-300 border-orange-500/60' },
+            { id: 'left' as TargetLimbMode, label: 'Esquerda', activeClass: 'bg-cyan-500/25 text-cyan-300 border-cyan-500/60' },
+            { id: 'alternate' as TargetLimbMode, label: 'Alternado', activeClass: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/60' },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => handleLimbModeChange(opt.id)}
+              className={`py-1.5 rounded-lg text-[10px] font-bold transition-all border ${
+                targetLimbMode === opt.id
+                  ? opt.activeClass
+                  : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-white'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Margem de Tolerância Configurável */}
       <div className="space-y-2">
         <div className="flex justify-between items-center text-xs">
           <span className="text-slate-300 font-medium flex items-center gap-1.5">
@@ -82,7 +121,6 @@ export function ReachStarsControls({ engine, onConfigChange }: ReachStarsControl
           </span>
         </div>
 
-        {/* Slider de Margem */}
         <input
           type="range"
           min="0.00"
@@ -93,7 +131,6 @@ export function ReachStarsControls({ engine, onConfigChange }: ReachStarsControl
           className="w-full accent-amber-400 h-1.5 bg-slate-800 rounded-lg cursor-pointer"
         />
 
-        {/* Presets Rápidos de Reabilitação */}
         <div className="grid grid-cols-3 gap-1.5 pt-1">
           <button
             onClick={() => handlePresetSelect(0.0)}
@@ -106,24 +143,24 @@ export function ReachStarsControls({ engine, onConfigChange }: ReachStarsControl
             Desafio (0%)
           </button>
           <button
-            onClick={() => handlePresetSelect(0.035)}
+            onClick={() => handlePresetSelect(0.028)}
             className={`py-1 rounded-lg text-[10px] font-bold transition-all border ${
-              Math.abs(margin - 0.035) < 0.005
+              Math.abs(margin - 0.028) < 0.005
                 ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
                 : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-white'
             }`}
           >
-            Normal (+3.5%)
+            Normal (+2.8%)
           </button>
           <button
-            onClick={() => handlePresetSelect(0.075)}
+            onClick={() => handlePresetSelect(0.065)}
             className={`py-1 rounded-lg text-[10px] font-bold transition-all border ${
-              Math.abs(margin - 0.075) < 0.005
+              Math.abs(margin - 0.065) < 0.005
                 ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
                 : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-white'
             }`}
           >
-            Assistido (+7.5%)
+            Assistido (+6.5%)
           </button>
         </div>
       </div>
@@ -131,7 +168,6 @@ export function ReachStarsControls({ engine, onConfigChange }: ReachStarsControl
       {/* Painel Expandido: Áudio e Efeitos Visuais */}
       {isOpen && (
         <div className="space-y-3 pt-3 border-t border-slate-800 text-xs animate-fadeIn">
-          {/* Feedback Sonoro */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-slate-300 font-medium flex items-center gap-1.5">
@@ -172,7 +208,6 @@ export function ReachStarsControls({ engine, onConfigChange }: ReachStarsControl
             )}
           </div>
 
-          {/* Feedback Visual: Feixes Magnéticos e Ondas */}
           <div className="flex items-center justify-between pt-1">
             <span className="text-slate-300 font-medium flex items-center gap-1.5">
               <Eye className="w-3.5 h-3.5 text-sky-400" />
@@ -190,7 +225,6 @@ export function ReachStarsControls({ engine, onConfigChange }: ReachStarsControl
             </button>
           </div>
 
-          {/* Efeitos Ativos */}
           <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
             <span className="flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />

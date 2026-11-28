@@ -7,15 +7,25 @@ import {
   FlipHorizontal,
   ShieldAlert,
   Video,
+  Sun,
+  Moon,
+  Gauge,
+  SwitchCamera,
 } from 'lucide-react';
 import { useWebcam } from './useWebcam';
-import type { WebcamProps } from './types';
+import type { WebcamProps, WebcamQualityPreset } from './types';
+
+type VideoWithFrameCallback = HTMLVideoElement & {
+  requestVideoFrameCallback?: (cb: (now: DOMHighResTimeStamp, metadata: unknown) => void) => number;
+  cancelVideoFrameCallback?: (handle: number) => void;
+};
 
 export function Webcam({
   onVideoReady,
   onFrame,
-  mirrored = true,
+  mirrored,
   showControls = true,
+  compactControls = false,
   showStatusBadge = true,
   aspectRatio = 'video',
   className = '',
@@ -32,6 +42,12 @@ export function Webcam({
     error,
     devices,
     selectedDeviceId,
+    isMirrored: contextMirrored,
+    toggleMirrored,
+    qualityPreset,
+    setQualityPreset,
+    toggleFacingMode,
+    diagnostics,
     startStream,
     stopStream,
     switchCamera,
@@ -41,8 +57,10 @@ export function Webcam({
   } = useWebcam();
 
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [isMirrored, setIsMirrored] = useState(mirrored);
   const [videoDimensions, setVideoDimensions] = useState<{ width: number; height: number } | null>(null);
+
+  // Usa o espelhamento unificado do contexto (sincronizado com LateralidadeService e todos os canvases!)
+  const effectiveMirrored = mirrored !== undefined ? mirrored : contextMirrored;
 
   // Vincula o stream ao elemento de vídeo HTML5
   useEffect(() => {
@@ -78,33 +96,57 @@ export function Webcam({
     }
   }, [stream, onVideoReady, setVideoElement]);
 
-  // Suporte a onFrame callback via requestVideoFrameCallback ou requestAnimationFrame
+  // Loop de quadros ultra-eficiente: prioriza requestVideoFrameCallback (executa 1x por frame real da câmera)
   useEffect(() => {
     if (!isStreaming || !onFrame || !videoRef.current) return;
 
-    let animId: number;
+    const video = videoRef.current as VideoWithFrameCallback;
     let isCancelled = false;
+    let rafId = 0;
+    let rvfcId = 0;
+
+    if (typeof video.requestVideoFrameCallback === 'function') {
+      const onVideoFrame = () => {
+        if (isCancelled) return;
+        if (video.readyState >= 2 && video.videoWidth > 0) {
+          onFrame(video);
+        }
+        rvfcId = video.requestVideoFrameCallback!(onVideoFrame);
+      };
+      rvfcId = video.requestVideoFrameCallback(onVideoFrame);
+
+      return () => {
+        isCancelled = true;
+        if (typeof video.cancelVideoFrameCallback === 'function') {
+          video.cancelVideoFrameCallback(rvfcId);
+        }
+      };
+    }
 
     const loop = () => {
       if (isCancelled) return;
-      if (videoRef.current && videoRef.current.readyState >= 2) {
-        onFrame(videoRef.current);
+      if (video.readyState >= 2 && video.videoWidth > 0) {
+        onFrame(video);
       }
-      animId = requestAnimationFrame(loop);
+      rafId = requestAnimationFrame(loop);
     };
 
-    animId = requestAnimationFrame(loop);
+    rafId = requestAnimationFrame(loop);
 
     return () => {
       isCancelled = true;
-      cancelAnimationFrame(animId);
+      cancelAnimationFrame(rafId);
     };
   }, [isStreaming, onFrame]);
 
-  // Alternar espelhamento
-  const toggleMirror = () => {
-    setIsMirrored((prev) => !prev);
+  const cycleQualityPreset = () => {
+    const order: WebcamQualityPreset[] = ['low', 'balanced', 'hd'];
+    const next = order[(order.indexOf(qualityPreset) + 1) % order.length];
+    setQualityPreset(next);
   };
+
+  const qualityShortLabel =
+    qualityPreset === 'low' ? '360p Leve' : qualityPreset === 'balanced' ? '480p Ótimo' : '720p HD';
 
   const getAspectRatioClass = () => {
     switch (aspectRatio) {
@@ -117,6 +159,8 @@ export function Webcam({
     }
   };
 
+  const mirrorClass = effectiveMirrored ? '-scale-x-100' : 'scale-x-100';
+
   return (
     <div
       className={`relative overflow-hidden bg-slate-950 rounded-3xl border border-slate-800 shadow-2xl flex items-center justify-center ${getAspectRatioClass()} ${className}`}
@@ -128,14 +172,18 @@ export function Webcam({
         autoPlay
         playsInline
         muted
-        className={`w-full h-full object-cover transition-transform duration-300 ${
-          isMirrored ? '-scale-x-100' : 'scale-x-100'
-        } ${videoClassName}`}
+        className={`w-full h-full object-cover transition-transform duration-200 ${mirrorClass} ${videoClassName}`}
         style={videoStyle}
       />
 
-      {/* Camada de Overlay customizada (ex: esqueleto do MediaPipe ou mira) */}
-      {overlay && <div className="absolute inset-0 pointer-events-none z-10">{overlay}</div>}
+      {/* Camada de Overlay SINCRONIZADA com o MESMO espelhamento do <video>! */}
+      {overlay && (
+        <div
+          className={`absolute inset-0 pointer-events-none z-10 transition-transform duration-200 ${mirrorClass}`}
+        >
+          {overlay}
+        </div>
+      )}
 
       {/* Estado: Carregando Câmera */}
       {isLoading && (
@@ -209,27 +257,98 @@ export function Webcam({
         </div>
       )}
 
-      {/* Badge de Status no Canto Superior Esquerdo */}
+      {/* Badge de Status e Diagnóstico Rápido */}
       {showStatusBadge && isStreaming && (
-        <div className="absolute top-4 left-4 z-40 flex items-center gap-2 bg-slate-900/80 backdrop-blur-md px-3 py-1.5 rounded-full border border-slate-700/60 shadow-lg text-xs font-medium text-slate-200">
+        <div className="absolute top-4 left-4 z-30 flex items-center gap-2 bg-slate-900/80 backdrop-blur-md px-3 py-1.5 rounded-full border border-slate-700/60 shadow-lg text-xs font-medium text-slate-200">
           <span className="relative flex h-2 w-2">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
           </span>
           <span>Ao Vivo</span>
           {videoDimensions && (
-            <span className="text-slate-400 border-l border-slate-700 pl-2">
+            <span className="text-slate-400 border-l border-slate-700 pl-2 font-mono text-[11px]">
               {videoDimensions.width}x{videoDimensions.height}
+            </span>
+          )}
+          {diagnostics.lightingStatus !== 'unknown' && (
+            <span
+              className={`border-l border-slate-700 pl-2 flex items-center gap-1 text-[11px] font-semibold ${
+                diagnostics.lightingStatus === 'good'
+                  ? 'text-emerald-400'
+                  : diagnostics.lightingStatus === 'dark'
+                    ? 'text-amber-400'
+                    : 'text-rose-400'
+              }`}
+              title={`Luminância média: ${diagnostics.brightness}/255`}
+            >
+              {diagnostics.lightingStatus === 'dark' ? (
+                <>
+                  <Moon className="w-3 h-3" /> Pouca luz
+                </>
+              ) : diagnostics.lightingStatus === 'overexposed' ? (
+                <>
+                  <Sun className="w-3 h-3" /> Luz forte
+                </>
+              ) : (
+                <>
+                  <Sun className="w-3 h-3" /> Luz OK
+                </>
+              )}
             </span>
           )}
         </div>
       )}
 
-      {/* Barra de Controles na Parte Inferior */}
+      {/* Barra Compacta no Canto Superior Direito (para uso dentro da Arena de Jogo sem atrapalhar o HUD) */}
+      {compactControls && isStreaming && (
+        <div className="absolute bottom-16 right-4 z-30 flex items-center gap-1.5 bg-slate-900/85 backdrop-blur-md p-1.5 rounded-2xl border border-slate-700/80 shadow-lg">
+          <button
+            type="button"
+            onClick={toggleMirrored}
+            title={effectiveMirrored ? 'Modo Espelho Ativo (clique para desespelhar)' : 'Modo Normal (clique para espelhar)'}
+            className={`flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-semibold transition-colors ${
+              effectiveMirrored
+                ? 'bg-blue-600/30 text-blue-300 border border-blue-500/40'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <FlipHorizontal className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{effectiveMirrored ? 'Espelho' : 'Normal'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={cycleQualityPreset}
+            title="Alternar resolução da webcam para otimizar desempenho"
+            className="flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+          >
+            <Gauge className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="hidden sm:inline">{qualityShortLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (hasMultipleCameras) {
+                const currentIndex = devices.findIndex((d) => d.deviceId === selectedDeviceId);
+                const nextIndex = (currentIndex + 1) % devices.length;
+                switchCamera(devices[nextIndex].deviceId);
+              } else {
+                toggleFacingMode();
+              }
+            }}
+            title="Alternar Câmera (Frontal / Traseira)"
+            className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-xl transition-colors"
+          >
+            <SwitchCamera className="w-3.5 h-3.5 text-sky-400" />
+          </button>
+        </div>
+      )}
+
+      {/* Barra de Controles Completa na Parte Inferior */}
       {showControls && isStreaming && (
         <div className="absolute bottom-4 left-4 right-4 z-40 flex items-center justify-between pointer-events-none">
-          {/* Seletor de Câmera se houver múltiplas */}
-          <div className="pointer-events-auto">
+          <div className="pointer-events-auto flex items-center gap-2">
             {hasMultipleCameras && (
               <select
                 value={selectedDeviceId || ''}
@@ -245,14 +364,21 @@ export function Webcam({
             )}
           </div>
 
-          {/* Botões de Ação */}
           <div className="flex items-center gap-2 pointer-events-auto bg-slate-900/85 backdrop-blur-md p-1.5 rounded-2xl border border-slate-700/80 shadow-lg">
-            {/* Espelhar Imagem */}
             <button
-              onClick={toggleMirror}
-              title={isMirrored ? 'Desativar modo espelho' : 'Ativar modo espelho'}
+              onClick={cycleQualityPreset}
+              title="Alterar resolução (otimização de desempenho)"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+            >
+              <Gauge className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{qualityShortLabel}</span>
+            </button>
+
+            <button
+              onClick={toggleMirrored}
+              title={effectiveMirrored ? 'Desativar modo espelho' : 'Ativar modo espelho'}
               className={`p-2 rounded-xl transition-colors ${
-                isMirrored
+                effectiveMirrored
                   ? 'bg-blue-600/30 text-blue-400 hover:bg-blue-600/40'
                   : 'text-slate-400 hover:text-white hover:bg-slate-800'
               }`}
@@ -260,7 +386,6 @@ export function Webcam({
               <FlipHorizontal className="w-4 h-4" />
             </button>
 
-            {/* Alternar Câmera (se houver múltiplas) */}
             {hasMultipleCameras && (
               <button
                 onClick={() => {
@@ -275,7 +400,6 @@ export function Webcam({
               </button>
             )}
 
-            {/* Desligar Câmera */}
             <button
               onClick={stopStream}
               title="Desligar Câmera"

@@ -5,13 +5,35 @@ import {
   useRef,
   useState,
 } from 'react';
+import { LateralidadeService } from '../../core/motion/LateralidadeService';
 import type {
   WebcamContextType,
+  WebcamDiagnostics,
   WebcamError,
+  WebcamLightingStatus,
   WebcamProviderProps,
+  WebcamQualityPreset,
 } from './types';
 
 export const WebcamContext = createContext<WebcamContextType | null>(null);
+
+export const QUALITY_PRESETS: Record<
+  WebcamQualityPreset,
+  { width: number; height: number; frameRate: number; label: string }
+> = {
+  low: { width: 480, height: 360, frameRate: 24, label: 'Ultra Leve (360p)' },
+  balanced: { width: 640, height: 480, frameRate: 30, label: 'Balanceado (480p)' },
+  hd: { width: 1280, height: 720, frameRate: 30, label: 'Alta Definição (720p)' },
+};
+
+const INITIAL_DIAGNOSTICS: WebcamDiagnostics = {
+  actualWidth: 0,
+  actualHeight: 0,
+  actualFrameRate: 0,
+  brightness: 0,
+  lightingStatus: 'unknown',
+  facingMode: 'unknown',
+};
 
 function parseMediaError(err: unknown): WebcamError {
   if (typeof window === 'undefined' || !navigator.mediaDevices) {
@@ -55,7 +77,7 @@ function parseMediaError(err: unknown): WebcamError {
         return {
           type: 'OVERCONSTRAINED',
           message: 'Configuração de resolução não suportada pela webcam.',
-          userHelp: 'A câmera não suporta os parâmetros solicitados. Tentando resolução padrão.',
+          userHelp: 'Tente mudar a qualidade da câmera para "Balanceado (480p)" ou "Ultra Leve (360p)".',
           originalError: err,
         };
       case 'SecurityError':
@@ -82,8 +104,9 @@ export function WebcamProvider({
   children,
   autoStart = false,
   defaultDeviceId,
-  idealWidth = 1280,
-  idealHeight = 720,
+  defaultQualityPreset = 'balanced',
+  idealWidth,
+  idealHeight,
 }: WebcamProviderProps) {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
@@ -93,8 +116,36 @@ export function WebcamProvider({
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(defaultDeviceId ?? null);
   const [permissionStatus, setPermissionStatus] = useState<'prompt' | 'granted' | 'denied' | 'unknown'>('unknown');
+  const [qualityPreset, setQualityPresetState] = useState<WebcamQualityPreset>(defaultQualityPreset);
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [diagnostics, setDiagnostics] = useState<WebcamDiagnostics>(INITIAL_DIAGNOSTICS);
+
+  // Espelhamento sincronizado 100% com LateralidadeService (fonte única da verdade)
+  const [isMirrored, setIsMirroredState] = useState<boolean>(
+    () => LateralidadeService.getInstance().getCalibration().isMirrored
+  );
 
   const streamRef = useRef<MediaStream | null>(null);
+  const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    return LateralidadeService.getInstance().subscribe((calib) => {
+      setIsMirroredState(calib.isMirrored);
+    });
+  }, []);
+
+  const setMirrored = useCallback((mirrored: boolean) => {
+    setIsMirroredState(mirrored);
+    LateralidadeService.getInstance().setMirrored(mirrored);
+  }, []);
+
+  const toggleMirrored = useCallback(() => {
+    setIsMirroredState((prev) => {
+      const next = !prev;
+      LateralidadeService.getInstance().setMirrored(next);
+      return next;
+    });
+  }, []);
 
   // Enumera as câmeras de vídeo disponíveis
   const updateDeviceList = useCallback(async () => {
@@ -122,11 +173,17 @@ export function WebcamProvider({
     setStream(null);
     setIsStreaming(false);
     setIsLoading(false);
+    setDiagnostics(INITIAL_DIAGNOSTICS);
   }, []);
 
-  // Inicia o stream da webcam
+  // Inicia o stream com fallback progressivo automático para máxima compatibilidade
   const startStream = useCallback(
-    async (deviceId?: string, customConstraints?: MediaTrackConstraints): Promise<MediaStream | null> => {
+    async (
+      deviceId?: string,
+      customConstraints?: MediaTrackConstraints,
+      overridePreset?: WebcamQualityPreset,
+      overrideFacingMode?: 'user' | 'environment'
+    ): Promise<MediaStream | null> => {
       if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         const customErr: WebcamError = {
           type: 'BROWSER_UNSUPPORTED',
@@ -139,51 +196,109 @@ export function WebcamProvider({
 
       setIsLoading(true);
       setError(null);
-
-      // Limpa stream anterior antes de alocar nova câmera
       stopStream();
 
-      const targetDeviceId = deviceId ?? selectedDeviceId ?? undefined;
+      const activePreset = QUALITY_PRESETS[overridePreset ?? qualityPreset];
+      const reqWidth = idealWidth ?? activePreset.width;
+      const reqHeight = idealHeight ?? activePreset.height;
+      const reqFps = activePreset.frameRate;
+      const targetDeviceId = deviceId ?? (overrideFacingMode ? undefined : selectedDeviceId ?? undefined);
+      const targetFacing = overrideFacingMode ?? facingMode;
 
-      const constraints: MediaStreamConstraints = {
-        audio: false,
-        video: {
-          width: { ideal: idealWidth },
-          height: { ideal: idealHeight },
-          frameRate: { ideal: 30, max: 60 },
-          ...(targetDeviceId ? { deviceId: { exact: targetDeviceId } } : { facingMode: 'user' }),
-          ...customConstraints,
+      // Lista de tentativas progressivas (evita falhas de OverconstrainedError em webcams básicas)
+      const attempts: MediaStreamConstraints[] = [
+        {
+          audio: false,
+          video: {
+            width: { ideal: reqWidth },
+            height: { ideal: reqHeight },
+            frameRate: { ideal: reqFps, max: 60 },
+            ...(targetDeviceId
+              ? { deviceId: { exact: targetDeviceId } }
+              : { facingMode: { ideal: targetFacing } }),
+            ...customConstraints,
+          },
         },
-      };
+        // Fallback 1: relaxa deviceId exact e frameRate
+        {
+          audio: false,
+          video: {
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+            ...(targetDeviceId ? { deviceId: { ideal: targetDeviceId } } : { facingMode: targetFacing }),
+          },
+        },
+        // Fallback 2: configuração mínima universal
+        {
+          audio: false,
+          video: true,
+        },
+      ];
 
-      try {
-        const newStream = await navigator.mediaDevices.getUserMedia(constraints);
-        streamRef.current = newStream;
-        setStream(newStream);
+      let acquiredStream: MediaStream | null = null;
+      let lastError: unknown = null;
+
+      for (let i = 0; i < attempts.length; i++) {
+        try {
+          acquiredStream = await navigator.mediaDevices.getUserMedia(attempts[i]);
+          break;
+        } catch (err) {
+          lastError = err;
+          const errName = (err as { name?: string })?.name;
+          // Se permissão foi negada ou câmera não existe/ocupada, não insiste em fallbacks
+          if (
+            errName === 'NotAllowedError' ||
+            errName === 'PermissionDeniedError' ||
+            errName === 'NotFoundError' ||
+            errName === 'SecurityError'
+          ) {
+            break;
+          }
+          console.warn(`[WebcamProvider] Tentativa ${i + 1} falhou (${errName}), tentando fallback...`);
+        }
+      }
+
+      if (acquiredStream) {
+        streamRef.current = acquiredStream;
+        setStream(acquiredStream);
         setIsStreaming(true);
         setIsLoading(false);
         setPermissionStatus('granted');
 
-        if (targetDeviceId) {
-          setSelectedDeviceId(targetDeviceId);
+        const videoTrack = acquiredStream.getVideoTracks()[0];
+        if (videoTrack) {
+          const settings = videoTrack.getSettings();
+          if (settings.deviceId) {
+            setSelectedDeviceId(settings.deviceId);
+          }
+          setDiagnostics((prev) => ({
+            ...prev,
+            actualWidth: settings.width ?? reqWidth,
+            actualHeight: settings.height ?? reqHeight,
+            actualFrameRate: Math.round(settings.frameRate ?? reqFps),
+            facingMode:
+              settings.facingMode === 'environment'
+                ? 'environment'
+                : settings.facingMode === 'user'
+                  ? 'user'
+                  : prev.facingMode,
+          }));
         }
 
-        // Atualiza a lista de dispositivos após permissão concedida
         await updateDeviceList();
-
-        return newStream;
-      } catch (err) {
-        const parsedError = parseMediaError(err);
-        setError(parsedError);
-        setIsLoading(false);
-        setIsStreaming(false);
-        if (parsedError.type === 'PERMISSION_DENIED') {
-          setPermissionStatus('denied');
-        }
-        return null;
+        return acquiredStream;
       }
+
+      const parsedError = parseMediaError(lastError);
+      setError(parsedError);
+      setIsLoading(false);
+      setIsStreaming(false);
+      if (parsedError.type === 'PERMISSION_DENIED') {
+        setPermissionStatus('denied');
+      }
+      return null;
     },
-    [idealHeight, idealWidth, selectedDeviceId, stopStream, updateDeviceList]
+    [facingMode, idealHeight, idealWidth, qualityPreset, selectedDeviceId, stopStream, updateDeviceList]
   );
 
   const switchCamera = useCallback(
@@ -194,9 +309,88 @@ export function WebcamProvider({
     [startStream]
   );
 
+  const setQualityPreset = useCallback(
+    async (preset: WebcamQualityPreset) => {
+      setQualityPresetState(preset);
+      if (isStreaming) {
+        await startStream(selectedDeviceId ?? undefined, undefined, preset);
+      }
+    },
+    [isStreaming, selectedDeviceId, startStream]
+  );
+
+  const toggleFacingMode = useCallback(async () => {
+    const nextFacing: 'user' | 'environment' = facingMode === 'user' ? 'environment' : 'user';
+    setFacingMode(nextFacing);
+    // Câmera traseira não deve ser espelhada; frontal sim
+    setMirrored(nextFacing === 'user');
+    if (isStreaming) {
+      await startStream(undefined, undefined, qualityPreset, nextFacing);
+    }
+  }, [facingMode, isStreaming, qualityPreset, setMirrored, startStream]);
+
   const retry = useCallback(async () => {
     await startStream();
   }, [startStream]);
+
+  // Diagnóstico leve de iluminação (amostra minúscula 24x18 a cada 1.2s — custo de CPU desprezível)
+  useEffect(() => {
+    if (!isStreaming || !videoElement) return;
+
+    if (!sampleCanvasRef.current && typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 24;
+      c.height = 18;
+      sampleCanvasRef.current = c;
+    }
+
+    const interval = window.setInterval(() => {
+      const canvas = sampleCanvasRef.current;
+      if (!canvas || !videoElement || videoElement.readyState < 2 || videoElement.videoWidth === 0) {
+        return;
+      }
+
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+
+      try {
+        ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let totalLum = 0;
+        const pixelCount = data.length / 4;
+        for (let i = 0; i < data.length; i += 4) {
+          // Luminância perceptual Rec. 709
+          totalLum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+        }
+        const avgBrightness = Math.round(totalLum / pixelCount);
+
+        let lightingStatus: WebcamLightingStatus = 'good';
+        if (avgBrightness < 52) lightingStatus = 'dark';
+        else if (avgBrightness > 218) lightingStatus = 'overexposed';
+
+        const videoTrack = streamRef.current?.getVideoTracks()[0];
+        const settings = videoTrack?.getSettings();
+
+        setDiagnostics((prev) => ({
+          actualWidth: videoElement.videoWidth || settings?.width || prev.actualWidth,
+          actualHeight: videoElement.videoHeight || settings?.height || prev.actualHeight,
+          actualFrameRate: Math.round(settings?.frameRate ?? prev.actualFrameRate),
+          brightness: avgBrightness,
+          lightingStatus,
+          facingMode:
+            settings?.facingMode === 'environment'
+              ? 'environment'
+              : settings?.facingMode === 'user'
+                ? 'user'
+                : prev.facingMode,
+        }));
+      } catch {
+        // Ignora caso frame ainda não esteja legível
+      }
+    }, 1200);
+
+    return () => window.clearInterval(interval);
+  }, [isStreaming, videoElement]);
 
   // Checa permissão inicial através da Permissions API se suportado
   useEffect(() => {
@@ -210,7 +404,6 @@ export function WebcamProvider({
           };
         })
         .catch(() => {
-          // Navegador pode não suportar 'camera' no permissions.query
           setPermissionStatus('unknown');
         });
     }
@@ -229,7 +422,6 @@ export function WebcamProvider({
     };
   }, [stopStream, updateDeviceList]);
 
-  // Inicialização automática se solicitado
   useEffect(() => {
     if (autoStart) {
       startStream();
@@ -245,6 +437,14 @@ export function WebcamProvider({
     devices,
     selectedDeviceId,
     permissionStatus,
+    isMirrored,
+    setMirrored,
+    toggleMirrored,
+    qualityPreset,
+    setQualityPreset,
+    facingMode,
+    toggleFacingMode,
+    diagnostics,
     startStream,
     stopStream,
     switchCamera,

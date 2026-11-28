@@ -1,5 +1,64 @@
 import { PromptBuilder } from './PromptBuilder';
+import type { GameSpecification } from '../games/engine/types';
 import type { ExerciseGeneratorConfig, GeneratedExercise, PatientProfile } from './types';
+
+/**
+ * Converte uma prescrição gerada (JSON clínico) em uma GameSpecification executável pelo GameRuntime.
+ */
+export function createGameSpecFromPrescription(
+  exercise: GeneratedExercise,
+  profile?: Partial<PatientProfile>
+): GameSpecification {
+  const movements =
+    Array.isArray(exercise.movimentos) && exercise.movimentos.length > 0
+      ? exercise.movimentos
+      : ['right_arm_up'];
+  const lowered = movements.map((m) => m.toLowerCase());
+
+  const isLower =
+    profile?.postura === 'em_pe' ||
+    profile?.postura === 'standing' ||
+    lowered.some(
+      (m) =>
+        m.includes('foot') ||
+        m.includes('feet') ||
+        m.includes('kick') ||
+        m.includes('leg') ||
+        m.includes('chute') ||
+        m.endsWith('_pe')
+    ) ||
+    exercise.nome.toLowerCase().includes('futebol');
+
+  const rawDiff = (profile?.dificuldade ?? '').toLowerCase();
+  const difficulty: 'easy' | 'medium' | 'hard' =
+    rawDiff === 'baixa' || rawDiff === 'baixo' || rawDiff === 'low' || rawDiff === 'easy'
+      ? 'easy'
+      : rawDiff === 'alta' || rawDiff === 'alto' || rawDiff === 'high' || rawDiff === 'hard'
+        ? 'hard'
+        : 'medium';
+
+  const targets = Math.max(5, Math.round(exercise.objetivo || 20));
+  const durationMinutes = exercise.tempoMinutos ?? profile?.duracao ?? 5;
+  const duration = Math.max(30, Math.round(durationMinutes * 60));
+
+  return {
+    game: exercise.nome,
+    targets,
+    duration,
+    movements,
+    difficulty,
+    posture: isLower ? 'em_pe' : 'sentado',
+    bodySegment: isLower ? 'lower_limbs' : 'upper_limbs',
+    targetType: isLower ? 'soccer' : 'star',
+    scenarioId: isLower ? 'soccer' : 'space',
+    scenarioName: isLower ? 'Campo de Futebol Terapêutico' : 'Nebulosa Espacial',
+    backgroundUrl: isLower ? '/backgrounds/soccer-kick.svg' : '/backgrounds/space-nebula.svg',
+    backgroundOpacity: 0.85,
+    cameraOpacity: 0.78,
+    description: exercise.descricao,
+    ...(isLower ? { ballMotionMode: 'static' as const, ballSpeed: 'normal' as const } : {}),
+  };
+}
 
 export class ExerciseGenerator {
   private apiKey: string | undefined;

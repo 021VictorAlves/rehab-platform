@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AreaChart,
@@ -26,32 +26,103 @@ import {
   TrendingUp,
   Award,
   Play,
-  RotateCcw,
   Download,
   CheckCircle2,
   Zap,
   Sparkles,
   FileText,
+  Trash2,
+  Users,
 } from 'lucide-react';
 import { DashboardService } from '../core/tracking';
 import { PdfReportService } from '../core/reports';
+import { PatientProfileService } from '../core/patients';
+import type { PatientRecord } from '../core/patients';
 import { ModalPreviaLaudoModal } from '../components/reports';
+import { PatientManagerModal, PrivacyConsentBanner } from '../components/patients';
+import { ReachHeatmapCard } from '../components/dashboard/ReachHeatmapCard';
 import type { DashboardSummaryData } from '../core/tracking';
 
 export function Dashboard() {
   const navigate = useNavigate();
   const dashboardService = DashboardService.getInstance();
-  const [dashboardData, setDashboardData] = useState<DashboardSummaryData>(
-    dashboardService.getDashboardData()
+  const patientService = PatientProfileService.getInstance();
+
+  const [patients, setPatients] = useState<PatientRecord[]>(() => patientService.getPatients());
+  const [selectedPatientId, setSelectedPatientId] = useState<string>(
+    () => patientService.getActivePatientId() ?? 'ALL'
+  );
+  const [dashboardData, setDashboardData] = useState<DashboardSummaryData>(() =>
+    dashboardService.getDashboardData(patientService.getActivePatientId() ?? 'ALL')
   );
   const [activeTab, setActiveTab] = useState<'movements' | 'accuracy' | 'time'>('movements');
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
+  const [isPatientsModalOpen, setIsPatientsModalOpen] = useState(false);
 
-  const pdfReportData = PdfReportService.getInstance().createFromDashboard(dashboardData);
+  useEffect(() => {
+    const unsub = patientService.subscribe(() => {
+      const nextList = patientService.getPatients();
+      setPatients(nextList);
+      setSelectedPatientId((prev) => {
+        if (prev !== 'ALL' && !nextList.some((p) => p.id === prev)) {
+          return 'ALL';
+        }
+        return prev;
+      });
+    });
+    return unsub;
+  }, [patientService]);
 
-  const handleResetData = () => {
-    dashboardService.resetToDefault();
-    setDashboardData(dashboardService.getDashboardData());
+  useEffect(() => {
+    let cancelled = false;
+    setDashboardData(dashboardService.getDashboardData(selectedPatientId));
+    dashboardService.syncFromDatabase(selectedPatientId).then((synced) => {
+      if (!cancelled) {
+        setDashboardData(synced);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dashboardService, selectedPatientId]);
+
+  const selectedPatientObj = useMemo(
+    () => (selectedPatientId === 'ALL' ? null : patients.find((p) => p.id === selectedPatientId) ?? null),
+    [patients, selectedPatientId]
+  );
+
+  const pdfReportData = useMemo(
+    () =>
+      PdfReportService.getInstance().createFromDashboard(
+        dashboardData,
+        selectedPatientObj
+          ? {
+              patientName: selectedPatientObj.displayName,
+              patientId: selectedPatientObj.code,
+              condition: selectedPatientObj.condition,
+              affectedLimb: selectedPatientObj.affectedLimb,
+            }
+          : undefined
+      ),
+    [dashboardData, selectedPatientObj]
+  );
+
+  const handleClearHistory = async () => {
+    if (dashboardData.totalSessions === 0) return;
+    const scopeMsg = selectedPatientObj
+      ? `do paciente "${selectedPatientObj.displayName}"`
+      : 'de TODOS os pacientes neste navegador';
+    const confirmed = window.confirm(
+      `Deseja apagar definitivamente o histórico de sessões ${scopeMsg}?`
+    );
+    if (!confirmed) return;
+
+    if (selectedPatientObj) {
+      await dashboardService.deletePatientData(selectedPatientObj.id);
+    } else {
+      await dashboardService.clearAllData();
+    }
+    setDashboardData(dashboardService.getDashboardData(selectedPatientId));
   };
 
   const handleOpenPdfReport = () => {
@@ -59,14 +130,30 @@ export function Dashboard() {
   };
 
   const handleExportRawJson = () => {
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(dashboardData, null, 2));
+    const blob = new Blob([JSON.stringify(dashboardData, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
     const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute('href', dataStr);
+    downloadAnchor.setAttribute('href', url);
     downloadAnchor.setAttribute('download', `reab_metricas_semanais_${Date.now()}.json`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+
+  const gradeDescriptionMap: Record<'S' | 'A' | 'B' | 'C', string> = {
+    S: 'Grau S (Excelente)',
+    A: 'Grau A (Muito Bom)',
+    B: 'Grau B (Em Evolução)',
+    C: 'Grau C (Inicial)',
+  };
+
+  const avgMinutesPerSession =
+    dashboardData.totalSessions > 0
+      ? Math.round((dashboardData.totalDurationSeconds / 60 / dashboardData.totalSessions) * 10) / 10
+      : 0;
 
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col font-sans">
@@ -93,7 +180,38 @@ export function Dashboard() {
         </div>
 
         {/* Ações do Header */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Seletor de Paciente (Isolamento LGPD) */}
+          <div className="flex items-center gap-1.5 bg-slate-800/90 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs">
+            <Users size={14} className="text-sky-400 shrink-0" />
+            <select
+              aria-label="Filtrar métricas por paciente"
+              value={selectedPatientId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setSelectedPatientId(nextId);
+                patientService.setActivePatientId(nextId === 'ALL' ? null : nextId);
+              }}
+              className="bg-transparent text-slate-100 font-semibold focus:outline-none cursor-pointer pr-1"
+            >
+              <option value="ALL" className="bg-slate-900">
+                Todos os Pacientes
+              </option>
+              {patients.map((p) => (
+                <option key={p.id} value={p.id} className="bg-slate-900">
+                  {p.displayName} ({p.code})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setIsPatientsModalOpen(true)}
+              className="ml-1 px-2 py-0.5 rounded-lg bg-sky-600/30 hover:bg-sky-600/50 text-sky-300 font-bold text-[11px] transition-colors"
+            >
+              Gerenciar
+            </button>
+          </div>
+
           <button
             onClick={handleOpenPdfReport}
             title="Gerar Laudo Fisioterapêutico Consolidado (PDF Oficial com Gráficos)"
@@ -113,11 +231,13 @@ export function Dashboard() {
           </button>
 
           <button
-            onClick={handleResetData}
-            title="Recarregar Dados Padrão"
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white border border-slate-700 transition-all"
+            onClick={handleClearHistory}
+            disabled={dashboardData.totalSessions === 0}
+            title="Limpar Histórico Local de Sessões"
+            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-950/70 text-slate-400 hover:text-rose-300 border border-slate-700 hover:border-rose-500/40 transition-all disabled:opacity-40 disabled:pointer-events-none"
           >
-            <RotateCcw size={16} />
+            <Trash2 size={15} />
+            <span className="hidden lg:inline">Limpar Histórico</span>
           </button>
 
           <button
@@ -132,6 +252,8 @@ export function Dashboard() {
 
       {/* Main Content Layout */}
       <main className="flex-1 p-4 lg:p-8 max-w-7xl mx-auto w-full space-y-8">
+        <PrivacyConsentBanner />
+
         {/* 1. Grade dos 4 Indicadores Chave (Sessões, Movimentos, Tempo, Precisão) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
           {/* Card 1: Sessões Realizadas */}
@@ -150,7 +272,13 @@ export function Dashboard() {
                 {dashboardData.totalSessions}
               </span>
               <span className="text-xs text-emerald-400 font-semibold flex items-center">
-                <TrendingUp size={13} className="mr-0.5" /> +4 nesta semana
+                {dashboardData.sessionsThisWeek > 0 ? (
+                  <>
+                    <TrendingUp size={13} className="mr-0.5" />+{dashboardData.sessionsThisWeek} nos últimos 7 dias
+                  </>
+                ) : (
+                  <span className="text-slate-500">Sem sessões nos últimos 7 dias</span>
+                )}
               </span>
             </div>
             <div className="mt-3 pt-3 border-t border-slate-800/80 text-[11px] text-slate-400 flex justify-between">
@@ -177,7 +305,7 @@ export function Dashboard() {
               <span className="text-xs text-slate-400">repetições</span>
             </div>
             <div className="mt-3 pt-3 border-t border-slate-800/80 text-[11px] text-slate-400 flex justify-between">
-              <span>Média diária</span>
+              <span>Média últimos 7 dias</span>
               <strong className="text-amber-400 font-mono">
                 {Math.round(dashboardData.totalMovements / 7)} reps/dia
               </strong>
@@ -203,7 +331,7 @@ export function Dashboard() {
             <div className="mt-3 pt-3 border-t border-slate-800/80 text-[11px] text-slate-400 flex justify-between">
               <span>Tempo ativo na plataforma</span>
               <strong className="text-sky-400 font-mono">
-                ~{Math.round(dashboardData.totalDurationSeconds / 60 / dashboardData.totalSessions)} min/sessão
+                {dashboardData.totalSessions > 0 ? `~${avgMinutesPerSession} min/sessão` : '0 min/sessão'}
               </strong>
             </div>
           </div>
@@ -221,15 +349,31 @@ export function Dashboard() {
             </div>
             <div className="flex items-baseline gap-2">
               <span className="text-4xl font-black font-mono text-emerald-400">
-                {dashboardData.averageAccuracy}%
+                {dashboardData.totalSessions > 0 ? `${dashboardData.averageAccuracy}%` : '--'}
               </span>
-              <span className="text-xs text-emerald-400 font-semibold flex items-center">
-                <TrendingUp size={13} className="mr-0.5" /> +14% no mês
-              </span>
+              {dashboardData.accuracyDeltaPercentage !== null ? (
+                <span
+                  className={`text-xs font-semibold flex items-center ${
+                    dashboardData.accuracyDeltaPercentage >= 0 ? 'text-emerald-400' : 'text-amber-400'
+                  }`}
+                >
+                  <TrendingUp size={13} className="mr-0.5" />
+                  {dashboardData.accuracyDeltaPercentage >= 0
+                    ? `+${dashboardData.accuracyDeltaPercentage}%`
+                    : `${dashboardData.accuracyDeltaPercentage}%`}{' '}
+                  vs início
+                </span>
+              ) : (
+                <span className="text-xs text-slate-500">Coleta inicial</span>
+              )}
             </div>
             <div className="mt-3 pt-3 border-t border-slate-800/80 text-[11px] text-slate-400 flex justify-between">
               <span>Classificação Clínica</span>
-              <strong className="text-emerald-400 font-bold">Grau A (Excelente)</strong>
+              <strong className="text-emerald-400 font-bold">
+                {dashboardData.clinicalGrade
+                  ? gradeDescriptionMap[dashboardData.clinicalGrade]
+                  : 'Sem avaliação'}
+              </strong>
             </div>
           </div>
         </div>
@@ -332,7 +476,7 @@ export function Dashboard() {
                 <LineChart data={dashboardData.weeklyEvolution} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                   <XAxis dataKey="day" stroke="#64748b" tick={{ fill: '#94a3b8' }} />
-                  <YAxis domain={[60, 100]} stroke="#64748b" tick={{ fill: '#94a3b8' }} />
+                  <YAxis domain={[0, 100]} stroke="#64748b" tick={{ fill: '#94a3b8' }} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: '#0f172a',
@@ -373,6 +517,9 @@ export function Dashboard() {
           </div>
         </div>
 
+        {/* 2.5 Mapa de Calor Espacial 4x4 de Cobertura Funcional */}
+        <ReachHeatmapCard heatmap={dashboardData.aggregatedBiomechanics.reachHeatmap} />
+
         {/* 3. Seção Inferior: Distribuição de Exercícios & Histórico Recente */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Gráfico de Distribuição por Exercício */}
@@ -387,31 +534,37 @@ export function Dashboard() {
               </p>
 
               <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={dashboardData.exerciseDistribution}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={50}
-                      outerRadius={80}
-                      paddingAngle={4}
-                      dataKey="count"
-                    >
-                      {dashboardData.exerciseDistribution.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0f172a',
-                        borderColor: '#334155',
-                        borderRadius: '12px',
-                        color: '#fff',
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
+                {dashboardData.exerciseDistribution.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={dashboardData.exerciseDistribution}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={50}
+                        outerRadius={80}
+                        paddingAngle={4}
+                        dataKey="count"
+                      >
+                        {dashboardData.exerciseDistribution.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#0f172a',
+                          borderColor: '#334155',
+                          borderRadius: '12px',
+                          color: '#fff',
+                        }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-center text-xs text-slate-500 px-4">
+                    Conclua sua primeira sessão para visualizar a distribuição real de exercícios.
+                  </div>
+                )}
               </div>
             </div>
 
@@ -437,7 +590,7 @@ export function Dashboard() {
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                   Sessões Recentes Realizadas
                 </h3>
-                <p className="text-xs text-slate-400">Registro histórico das últimas atividades concluídas</p>
+                <p className="text-xs text-slate-400">Registro histórico real das últimas atividades concluídas</p>
               </div>
               <button
                 onClick={() => navigate('/game')}
@@ -448,56 +601,75 @@ export function Dashboard() {
             </div>
 
             <div className="flex-1 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-800 text-slate-400 uppercase tracking-wider">
-                    <th className="pb-3 font-semibold">Data / Hora</th>
-                    <th className="pb-3 font-semibold">Exercício / Minijogo</th>
-                    <th className="pb-3 font-semibold text-center">Movimentos</th>
-                    <th className="pb-3 font-semibold text-center">Duração</th>
-                    <th className="pb-3 font-semibold text-center">Precisão</th>
-                    <th className="pb-3 font-semibold text-center">Grau</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60 font-sans">
-                  {dashboardData.recentSessions.map((session) => (
-                    <tr key={session.id} className="hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3 font-medium text-slate-200">
-                        {session.date} <span className="text-[10px] text-slate-500 block">{session.time}</span>
-                      </td>
-                      <td className="py-3 text-slate-300">{session.type}</td>
-                      <td className="py-3 text-center font-mono font-bold text-amber-400">
-                        {session.movements}
-                      </td>
-                      <td className="py-3 text-center font-mono text-slate-400">{session.duration}</td>
-                      <td className="py-3 text-center font-mono font-bold text-emerald-400">
-                        {session.accuracy}%
-                      </td>
-                      <td className="py-3 text-center">
-                        <span
-                          className={`inline-block px-2.5 py-0.5 rounded-lg text-[10px] font-black font-mono border ${
-                            session.grade === 'S'
-                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                              : session.grade === 'A'
-                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                              : 'bg-blue-500/20 text-blue-300 border-blue-500/40'
-                          }`}
-                        >
-                          {session.grade}
-                        </span>
-                      </td>
+              {dashboardData.recentSessions.length > 0 ? (
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400 uppercase tracking-wider">
+                      <th className="pb-3 font-semibold">Data / Hora</th>
+                      <th className="pb-3 font-semibold">Exercício / Minijogo</th>
+                      <th className="pb-3 font-semibold text-center">Movimentos</th>
+                      <th className="pb-3 font-semibold text-center">Duração</th>
+                      <th className="pb-3 font-semibold text-center">Precisão</th>
+                      <th className="pb-3 font-semibold text-center">Grau</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60 font-sans">
+                    {dashboardData.recentSessions.map((session) => (
+                      <tr key={session.id} className="hover:bg-slate-800/40 transition-colors">
+                        <td className="py-3 font-medium text-slate-200">
+                          {session.date} <span className="text-[10px] text-slate-500 block">{session.time}</span>
+                        </td>
+                        <td className="py-3 text-slate-300">{session.type}</td>
+                        <td className="py-3 text-center font-mono font-bold text-amber-400">
+                          {session.movements}
+                        </td>
+                        <td className="py-3 text-center font-mono text-slate-400">{session.duration}</td>
+                        <td className="py-3 text-center font-mono font-bold text-emerald-400">
+                          {session.accuracy}%
+                        </td>
+                        <td className="py-3 text-center">
+                          <span
+                            className={`inline-block px-2.5 py-0.5 rounded-lg text-[10px] font-black font-mono border ${
+                              session.grade === 'S'
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                : session.grade === 'A'
+                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                : 'bg-blue-500/20 text-blue-300 border-blue-500/40'
+                            }`}
+                          >
+                            {session.grade}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="py-12 flex flex-col items-center justify-center text-center gap-3">
+                  <p className="text-sm text-slate-400">
+                    Nenhuma sessão registrada ainda. Todos os gráficos refletem exclusivamente dados reais do paciente.
+                  </p>
+                  <button
+                    onClick={() => navigate('/game')}
+                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
+                  >
+                    <Play size={14} />
+                    <span>Iniciar Primeira Sessão</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Dica Clínica de Progresso */}
             <div className="mt-4 pt-4 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-              <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
-                <Award size={15} />
-                Evolução consistente na coordenação motora e reflexos de alcance.
-              </span>
+              {dashboardData.totalSessions > 0 ? (
+                <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
+                  <Award size={15} />
+                  Histórico calculado exclusivamente a partir de sessões concluídas no navegador.
+                </span>
+              ) : (
+                <span className="text-slate-500">Aguardando primeira sessão terapêutica concluída.</span>
+              )}
               <span>Total registrado: {dashboardData.totalSessions} sessões</span>
             </div>
           </div>
@@ -509,6 +681,16 @@ export function Dashboard() {
         isOpen={isPdfModalOpen}
         onClose={() => setIsPdfModalOpen(false)}
         reportData={pdfReportData}
+      />
+
+      {/* Modal de Perfis de Pacientes (LGPD) */}
+      <PatientManagerModal
+        isOpen={isPatientsModalOpen}
+        onClose={() => setIsPatientsModalOpen(false)}
+        onPatientChanged={(active) => {
+          setPatients(patientService.getPatients());
+          setSelectedPatientId(active?.id ?? 'ALL');
+        }}
       />
     </div>
   );

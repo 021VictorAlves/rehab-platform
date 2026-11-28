@@ -1,5 +1,11 @@
-import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
+import type { Landmark, NormalizedLandmark } from '@mediapipe/tasks-vision';
+import { LateralidadeService } from '../../motion/LateralidadeService';
+import { BiomechanicsSessionCollector } from '../../tracking/BiomechanicsSessionCollector';
+import type { SessionBiomechanicsSummary } from '../../tracking/BiomechanicsSessionCollector';
+import { SoundManager } from '../reach-stars/SoundManager';
 import type {
+  BallMotionMode,
+  BallSpeed,
   CompletionStrategy,
   DynamicTarget,
   GameCompletionSummary,
@@ -11,10 +17,29 @@ import type {
   RuntimeStateSnapshot,
   ScoreResult,
   ScoringStrategy,
+  SpawnContext,
   TargetHitEvent,
   TargetSpawnStrategy,
+  WrongLimbAttemptEvent,
 } from './types';
 import { MetricsCollectorObserver } from './observers/MetricsCollectorObserver';
+import { AdaptiveDifficultyController } from './AdaptiveDifficultyController';
+import {
+  attachSoccerMotion,
+  createGoalkeeperCatchEffect,
+  createGoalkeeperMissEffect,
+  createKickToGoalEffect,
+  getSoccerRole,
+  getSoccerTargetMotion,
+  isSoccerGameSpec,
+  stepSoccerAnimationEffects,
+  stepSoccerTargetMotion,
+  type SoccerAnimationEffect,
+} from './soccer/SoccerMotionEngine';
+import {
+  renderSoccerAnimationEffects,
+  renderSoccerTargetPrePass,
+} from './soccer/SoccerVisualRenderer';
 
 interface VisualParticle {
   x: number;
@@ -54,6 +79,14 @@ export class GameRuntime {
   private lastHitTime = 0;
   private startTime = 0;
   private collisionMargin: number;
+  private spawnGraceMs: number;
+  private hitCooldownMs: number;
+  private requiredHitFrames: number;
+  private lastHitPoint: { x: number; y: number } | null = null;
+  private lastLandmarks: NormalizedLandmark[] = [];
+  private lastRenderTimestamp: number = Date.now();
+  private lastUpdateTimestampMs: number = 0;
+  private soccerEffects: SoccerAnimationEffect[] = [];
 
   private spawnStrategy: TargetSpawnStrategy;
   private movementRule: MovementRuleStrategy;
@@ -62,6 +95,15 @@ export class GameRuntime {
 
   private observers: GameObserver[] = [];
   private metricsCollector: MetricsCollectorObserver;
+  private biomechanicsCollector = new BiomechanicsSessionCollector();
+  private ddaController = new AdaptiveDifficultyController();
+  private ddaEnabled = false;
+  private spawnCounter = 0;
+  private trunkTiltStartMs: number | null = null;
+  private lastTrunkAlertMs = 0;
+  private pausedAt = 0;
+  private soundManager: SoundManager;
+  private lastWrongLimbWarningMs = 0;
 
   // Visual Effects
   private particles: VisualParticle[] = [];
@@ -76,14 +118,81 @@ export class GameRuntime {
     completionStrategy: CompletionStrategy
   ) {
     this.spec = spec;
+    this.ddaEnabled = Boolean(spec.enableAdaptiveDifficulty);
     this.spawnStrategy = spawnStrategy;
     this.movementRule = movementRule;
     this.scoringStrategy = scoringStrategy;
     this.completionStrategy = completionStrategy;
-    this.collisionMargin = spec.margin ?? 0.04;
+    this.collisionMargin = spec.margin ?? 0.028;
+    this.spawnGraceMs = spec.spawnGraceMs ?? 450;
+    this.hitCooldownMs = spec.hitCooldownMs ?? 450;
+    this.requiredHitFrames = Math.max(1, spec.requiredHitFrames ?? 2);
+    this.soundManager = new SoundManager({ volume: 0.55 });
 
     this.metricsCollector = new MetricsCollectorObserver(spec.targets, spec.duration);
     this.addObserver(this.metricsCollector);
+  }
+
+  public isAdaptiveDifficultyEnabled(): boolean {
+    return this.ddaEnabled;
+  }
+
+  public setAdaptiveDifficultyEnabled(enabled: boolean): void {
+    this.ddaEnabled = enabled;
+    if (!enabled) {
+      this.ddaController.reset();
+      this.metricsCollector.setDdaLevel(0);
+    } else {
+      this.metricsCollector.setDdaLevel(this.ddaController.getLevel());
+    }
+  }
+
+  public getDdaLevel(): number {
+    return this.ddaEnabled ? this.ddaController.getLevel() : 0;
+  }
+
+  public getBallMotionMode(): BallMotionMode {
+    return this.spec.ballMotionMode ?? 'static';
+  }
+
+  public setBallMotionMode(mode: BallMotionMode): void {
+    this.spec = { ...this.spec, ballMotionMode: mode };
+    if (!isSoccerGameSpec(this.spec)) return;
+
+    const lateralidade = LateralidadeService.getInstance();
+    for (const target of this.activeTargets) {
+      if (!target.active) continue;
+      const bounds = lateralidade.getBodyRelativeTargetBounds(
+        target.targetLimb ?? 'both',
+        target.targetSegment === 'lower',
+        this.lastLandmarks
+      );
+      attachSoccerMotion(target, this.spec, bounds);
+    }
+  }
+
+  public getBallSpeed(): BallSpeed {
+    return this.spec.ballSpeed ?? 'normal';
+  }
+
+  public setBallSpeed(speed: BallSpeed): void {
+    this.spec = { ...this.spec, ballSpeed: speed };
+    if (!isSoccerGameSpec(this.spec) || this.spec.ballMotionMode !== 'moving') return;
+
+    const lateralidade = LateralidadeService.getInstance();
+    for (const target of this.activeTargets) {
+      if (!target.active) continue;
+      const bounds = lateralidade.getBodyRelativeTargetBounds(
+        target.targetLimb ?? 'both',
+        target.targetSegment === 'lower',
+        this.lastLandmarks
+      );
+      attachSoccerMotion(target, this.spec, bounds);
+    }
+  }
+
+  public getActiveSoccerEffects(): readonly SoccerAnimationEffect[] {
+    return this.soccerEffects;
   }
 
   // ==========================================
@@ -114,65 +223,204 @@ export class GameRuntime {
   // CONTROLE DE CICLO DE VIDA DO JOGO
   // ==========================================
 
-  public start(): void {
+  public start(startTime = Date.now()): void {
     this.status = 'RUNNING';
-    this.startTime = Date.now();
+    this.startTime = startTime;
+    this.pausedAt = 0;
+    this.lastRenderTimestamp = startTime;
+    this.lastUpdateTimestampMs = startTime;
     this.score = 0;
     this.combo = 0;
     this.lastHitTime = 0;
+    this.lastWrongLimbWarningMs = 0;
+    this.lastHitPoint = null;
+    this.lastLandmarks = [];
     this.activeTargets = [];
+    this.soccerEffects = [];
     this.particles = [];
     this.shockwaves = [];
     this.floatingTexts = [];
+    this.spawnCounter = 0;
+    this.trunkTiltStartMs = null;
+    this.lastTrunkAlertMs = 0;
+    this.ddaController.reset();
+    this.metricsCollector.setDdaLevel(0);
+    this.biomechanicsCollector.reset();
 
     this.notifyObservers((obs) => obs.onGameStart?.(this.getSnapshot()));
 
     // Spawna o primeiro alvo
-    this.spawnNextTarget();
+    this.spawnNextTarget(startTime, this.lastLandmarks);
   }
 
-  public pause(): void {
+  public pause(timestampMs = Date.now()): void {
     if (this.status === 'RUNNING') {
       this.status = 'PAUSED';
+      this.pausedAt = timestampMs;
+      this.notifyObservers((obs) => obs.onGamePause?.(timestampMs));
     }
   }
 
-  public resume(): void {
+  public resume(timestampMs = Date.now()): void {
     if (this.status === 'PAUSED') {
+      const pausedDelta = this.pausedAt > 0 ? Math.max(0, timestampMs - this.pausedAt) : 0;
+      if (pausedDelta > 0) {
+        for (const target of this.activeTargets) {
+          target.spawnTime += pausedDelta;
+          if (target.armedAt !== undefined) {
+            target.armedAt += pausedDelta;
+          }
+          if (target.expiresAt !== undefined) {
+            target.expiresAt += pausedDelta;
+          }
+        }
+        if (this.lastHitTime > 0) {
+          this.lastHitTime += pausedDelta;
+        }
+      }
+      this.pausedAt = 0;
+      this.lastUpdateTimestampMs = timestampMs;
       this.status = 'RUNNING';
+      this.notifyObservers((obs) => obs.onGameResume?.(timestampMs));
     }
   }
 
   public reset(): void {
     this.status = 'IDLE';
+    this.pausedAt = 0;
     this.score = 0;
     this.combo = 0;
     this.lastHitTime = 0;
+    this.lastUpdateTimestampMs = 0;
+    this.lastWrongLimbWarningMs = 0;
+    this.lastHitPoint = null;
+    this.lastLandmarks = [];
     this.activeTargets = [];
+    this.soccerEffects = [];
     this.particles = [];
     this.shockwaves = [];
     this.floatingTexts = [];
+    this.spawnCounter = 0;
+    this.trunkTiltStartMs = null;
+    this.lastTrunkAlertMs = 0;
+    this.ddaController.reset();
+    this.metricsCollector.setDdaLevel(0);
+    this.biomechanicsCollector.reset();
   }
 
-  public stop(): GameCompletionSummary {
+  public stop(timestampMs = Date.now()): GameCompletionSummary {
     this.status = 'COMPLETED';
-    const summary = this.metricsCollector.getSummary(this.spec);
+    this.pausedAt = 0;
+    this.metricsCollector.onGameComplete(timestampMs);
+    const summary = this.metricsCollector.getSummary(
+      this.spec,
+      this.biomechanicsCollector.getSummary()
+    );
     this.notifyObservers((obs) => obs.onGameComplete?.(summary));
     return summary;
+  }
+
+  public getBiomechanicsSummary(): SessionBiomechanicsSummary {
+    return this.biomechanicsCollector.getSummary();
   }
 
   // ==========================================
   // SPAWN E GESTÃO DE ALVOS
   // ==========================================
 
-  private spawnNextTarget(): void {
+  private extractAvoidLimbs(landmarks?: NormalizedLandmark[]): Array<{ x: number; y: number }> {
+    if (!landmarks || landmarks.length < 21) return [];
+
+    const lateralidade = LateralidadeService.getInstance();
+    const points: Array<{ x: number; y: number }> = [];
+    const limbs = [
+      lateralidade.getHandPoint(landmarks, 'right', 0.35),
+      lateralidade.getHandPoint(landmarks, 'left', 0.35),
+      ...(landmarks.length >= 33
+        ? [
+            lateralidade.getFootPoint(landmarks, 'right', 0.35),
+            lateralidade.getFootPoint(landmarks, 'left', 0.35),
+          ]
+        : []),
+    ];
+
+    for (const limb of limbs) {
+      if (!limb) continue;
+      points.push({ x: limb.x, y: limb.y }, ...limb.keyPoints.slice(0, 2));
+    }
+
+    return points;
+  }
+
+  private spawnNextTarget(timestampMs = Date.now(), landmarks?: NormalizedLandmark[]): void {
     const metrics = this.getMetrics();
     if (metrics.targetsHit >= this.spec.targets) {
       return;
     }
 
-    const newTarget = this.spawnStrategy.spawn(this.spec, this.activeTargets, Date.now());
+    const effectiveLandmarks = landmarks ?? this.lastLandmarks;
+    const ddaMods = this.ddaEnabled ? this.ddaController.getModifiers() : null;
+    const spawnIndex = this.spawnCounter;
+    this.spawnCounter += 1;
+
+    const spawnContext: SpawnContext = {
+      landmarks: effectiveLandmarks,
+      lastHitPoint: this.lastHitPoint,
+      avoidLimbs: this.extractAvoidLimbs(effectiveLandmarks),
+      spawnIndex,
+      ...(ddaMods
+        ? {
+            ddaRadiusMultiplier: ddaMods.radiusMultiplier,
+            ddaBoundsExpansion: ddaMods.boundsExpansion,
+          }
+        : {}),
+    };
+
+    const newTarget = this.spawnStrategy.spawn(
+      this.spec,
+      this.activeTargets,
+      timestampMs,
+      spawnContext
+    );
+
+    if (newTarget.armedAt === undefined) {
+      newTarget.armedAt = newTarget.spawnTime + this.spawnGraceMs;
+    }
+    if (newTarget.hitConfirmFrames === undefined) {
+      newTarget.hitConfirmFrames = 0;
+    }
+
+    if (isSoccerGameSpec(this.spec) && this.spec.ballMotionMode === 'moving') {
+      const bounds = LateralidadeService.getInstance().getBodyRelativeTargetBounds(
+        newTarget.targetLimb ?? 'both',
+        newTarget.targetSegment === 'lower',
+        effectiveLandmarks
+      );
+      const effectiveSpeed =
+        ddaMods && ddaMods.level >= 2
+          ? 'fast'
+          : ddaMods && ddaMods.level <= -2
+            ? 'slow'
+            : this.spec.ballSpeed;
+      attachSoccerMotion(newTarget, { ...this.spec, ballSpeed: effectiveSpeed }, bounds);
+    }
+
+    if (!newTarget.blockedUntilCleared && effectiveLandmarks.length >= 21) {
+      const immediateOverlap = this.movementRule.validate(
+        newTarget,
+        effectiveLandmarks,
+        this.collisionMargin + 0.035
+      );
+      if (immediateOverlap.hasHit || immediateOverlap.wrongLimbHit) {
+        newTarget.blockedUntilCleared = true;
+      }
+    }
+
     this.activeTargets.push(newTarget);
+    this.biomechanicsCollector.onTargetSpawned(
+      newTarget.targetLimb ?? 'both',
+      newTarget.targetSegment === 'lower' ? 'lower' : 'upper'
+    );
     this.notifyObservers((obs) => obs.onTargetSpawned?.(newTarget));
   }
 
@@ -180,30 +428,284 @@ export class GameRuntime {
   // ATUALIZAÇÃO DO MOTOR (FRAME LOOP)
   // ==========================================
 
-  public update(landmarks: NormalizedLandmark[], timestampMs = Date.now()): void {
+  public update(
+    landmarks: NormalizedLandmark[],
+    timestampMs = Date.now(),
+    poseMeta?: { worldLandmarks?: Landmark[]; rawLandmarks?: NormalizedLandmark[] }
+  ): void {
+    this.lastLandmarks = landmarks;
+    this.lastRenderTimestamp = timestampMs;
+
+    const dtMs =
+      this.lastUpdateTimestampMs > 0
+        ? Math.max(0, Math.min(timestampMs - this.lastUpdateTimestampMs, 250))
+        : 16.6;
+    this.lastUpdateTimestampMs = timestampMs;
+
+    if (this.soccerEffects.length > 0) {
+      const lateralidade = LateralidadeService.getInstance();
+      const liveHands =
+        landmarks.length >= 21
+          ? {
+              right: lateralidade.getHandPoint(landmarks, 'right', 0.35),
+              left: lateralidade.getHandPoint(landmarks, 'left', 0.35),
+            }
+          : undefined;
+      this.soccerEffects = stepSoccerAnimationEffects(this.soccerEffects, dtMs, liveHands);
+    }
+
     if (this.status !== 'RUNNING') {
       this.updateVisualEffects();
       return;
     }
 
+    // Telemetria biomecânica real contínua (ROM 3D, compensação de tronco, trajetória e tremor)
+    const activeTargetSeg = this.activeTargets[0]?.targetSegment;
+    const activeSegment: 'upper' | 'lower' =
+      activeTargetSeg === 'lower' ||
+      this.spec.bodySegment === 'lower_limbs' ||
+      this.spec.posture === 'standing' ||
+      this.spec.posture === 'em_pe'
+        ? 'lower'
+        : 'upper';
+    this.biomechanicsCollector.update(
+      landmarks,
+      poseMeta?.worldLandmarks,
+      poseMeta?.rawLandmarks,
+      timestampMs,
+      activeSegment
+    );
+
+    // Alerta contínuo de compensação lateral de tronco (> 14° sustentado por >= 700ms)
+    const trunkTiltDeg = this.biomechanicsCollector.getCurrentTrunkTiltDeg();
+    if (trunkTiltDeg > 14) {
+      if (this.trunkTiltStartMs === null) {
+        this.trunkTiltStartMs = timestampMs;
+      } else if (
+        timestampMs - this.trunkTiltStartMs >= 700 &&
+        timestampMs - this.lastTrunkAlertMs >= 7000
+      ) {
+        this.lastTrunkAlertMs = timestampMs;
+        const roundedTilt = Math.round(trunkTiltDeg);
+        this.notifyObservers((obs) => obs.onTrunkCompensation?.(roundedTilt, timestampMs));
+      }
+    } else if (trunkTiltDeg <= 12) {
+      this.trunkTiltStartMs = null;
+    }
+
     // 1. Garante que haja alvos ativos se a meta não foi alcançada
     const currentMetrics = this.getMetrics();
     if (this.activeTargets.length === 0 && currentMetrics.targetsHit < this.spec.targets) {
-      this.spawnNextTarget();
+      this.spawnNextTarget(timestampMs, landmarks);
     }
 
     // 2. Valida colisões e regras de movimento nos alvos ativos
+    const inGlobalCooldown =
+      this.lastHitTime > 0 && timestampMs - this.lastHitTime < this.hitCooldownMs;
+
     for (let i = this.activeTargets.length - 1; i >= 0; i--) {
       const target = this.activeTargets[i];
       if (!target.active) continue;
 
-      // Anima pulsação do alvo
+      // Anima pulsação do alvo e decaimento do alerta visual de membro incorreto
       target.pulsePhase = (target.pulsePhase + 0.05) % (Math.PI * 2);
+      if (target.wrongHitFlash && target.wrongHitFlash > 0) {
+        target.wrongHitFlash = Math.max(0, target.wrongHitFlash - 0.05);
+      }
+
+      // Alvo inibitório No-Go expirado com sucesso -> recompensa controle inibitório
+      if (target.isNoGo && target.expiresAt && timestampMs >= target.expiresAt) {
+        const bonusPts = 50;
+        this.score += bonusPts;
+        target.active = false;
+        this.activeTargets.splice(i, 1);
+        this.soundManager.playStarCollect(false, 1);
+        this.floatingTexts.push({
+          x: target.x,
+          y: Math.max(0.08, target.y - 0.03),
+          text: `✓ INIBIÇÃO +${bonusPts}`,
+          color: '#34d399',
+          alpha: 1.0,
+          vy: -0.0014,
+        });
+        this.notifyObservers((obs) => obs.onNoGoInhibited?.(target, bonusPts, timestampMs));
+        this.notifyObservers((obs) => obs.onScoreUpdated?.(this.score, bonusPts, this.combo));
+        if (currentMetrics.targetsHit < this.spec.targets) {
+          this.spawnNextTarget(timestampMs, landmarks);
+        }
+        continue;
+      }
+
+      // Atualiza física da bola (Goleiro em trajetória ou Chute rolando no quadrante)
+      const motionState = stepSoccerTargetMotion(target, dtMs, timestampMs);
+      if (motionState === 'missed') {
+        this.soccerEffects.push(createGoalkeeperMissEffect(target));
+        this.biomechanicsCollector.recordTargetAttempt({ x: target.x, y: target.y });
+        if (this.ddaEnabled) {
+          this.ddaController.recordErrorOrMiss();
+          this.metricsCollector.setDdaLevel(this.ddaController.getLevel());
+        }
+        target.active = false;
+        this.activeTargets.splice(i, 1);
+        this.combo = 0;
+        if (currentMetrics.targetsHit < this.spec.targets) {
+          this.spawnNextTarget(timestampMs, landmarks);
+        }
+        continue;
+      }
 
       const validation = this.movementRule.validate(target, landmarks, this.collisionMargin);
 
-      if (validation.hasHit && validation.hitPoint && validation.handType) {
-        // Alvo atingido com sucesso!
+      // Passo 1: Carência de armamento pós-spawn (evita pontuação acidental ao surgir)
+      const armedAt = target.armedAt ?? target.spawnTime + this.spawnGraceMs;
+      if (timestampMs < armedAt) {
+        target.hitConfirmFrames = 0;
+        continue;
+      }
+
+      // Passo 2: Trava anti-camping (se surgiu encostando em algum membro, exige afastamento prévio)
+      if (target.blockedUntilCleared) {
+        const clearCheck = this.movementRule.validate(
+          target,
+          landmarks,
+          this.collisionMargin + 0.035
+        );
+        if (!clearCheck.hasHit && !clearCheck.wrongLimbHit) {
+          target.blockedUntilCleared = false;
+        } else {
+          target.hitConfirmFrames = 0;
+          continue;
+        }
+      }
+
+      // Passo 3: Cooldown global entre pontuações consecutivas
+      if (inGlobalCooldown) {
+        target.hitConfirmFrames = 0;
+        continue;
+      }
+
+      // Passo 3.5: Alvo inibitório Go / No-Go — tocar gera erro de falso alarme
+      if (target.isNoGo) {
+        if ((validation.hasHit || validation.wrongLimbHit) && validation.hitPoint) {
+          target.hitConfirmFrames = (target.hitConfirmFrames ?? 0) + 1;
+          if (target.hitConfirmFrames < this.requiredHitFrames) {
+            continue;
+          }
+          target.active = false;
+          this.activeTargets.splice(i, 1);
+          this.combo = 0;
+          if (this.ddaEnabled) {
+            this.ddaController.recordErrorOrMiss();
+            this.metricsCollector.setDdaLevel(this.ddaController.getLevel());
+          }
+          this.biomechanicsCollector.recordTargetAttempt({ x: target.x, y: target.y });
+          this.soundManager.playWrongLimbFeedback();
+          this.floatingTexts.push({
+            x: target.x,
+            y: Math.max(0.08, target.y - 0.04),
+            text: '✕ NÃO TOQUE!',
+            color: '#f87171',
+            alpha: 1.0,
+            vy: -0.0014,
+          });
+          this.notifyObservers((obs) => obs.onNoGoError?.(target, timestampMs));
+          if (currentMetrics.targetsHit < this.spec.targets) {
+            this.spawnNextTarget(timestampMs, landmarks);
+          }
+          break;
+        } else {
+          target.hitConfirmFrames = 0;
+          continue;
+        }
+      }
+
+      // Passo 4: Bloqueio de membro incorreto ou confirmação de estabilidade / isometria / trajeto
+      if (validation.wrongLimbHit && validation.hitPoint) {
+        // Membro incorreto tocou o alvo: zera confirmação, BLOQUEIA pontuação e exibe feedback educativo!
+        target.hitConfirmFrames = 0;
+        if (target.mechanic === 'hold') {
+          target.holdAccumulatedMs = 0;
+          target.holdProgress = 0;
+        }
+        target.wrongHitFlash = 1.0;
+
+        if (timestampMs - this.lastWrongLimbWarningMs > 900) {
+          this.lastWrongLimbWarningMs = timestampMs;
+          this.combo = 0;
+          if (this.ddaEnabled) {
+            this.ddaController.recordErrorOrMiss();
+            this.metricsCollector.setDdaLevel(this.ddaController.getLevel());
+          }
+          this.biomechanicsCollector.recordTargetAttempt({ x: target.x, y: target.y });
+
+          const expectedLabel =
+            validation.expectedLimbLabel ??
+            (target.targetLimb === 'right' ? 'MÃO DIREITA' : 'MÃO ESQUERDA');
+
+          this.soundManager.playWrongLimbFeedback();
+          this.floatingTexts.push({
+            x: target.x,
+            y: Math.max(0.08, target.y - 0.06),
+            text: `✗ Use ${expectedLabel}!`,
+            color: '#f87171',
+            alpha: 1.0,
+            vy: -0.0012,
+          });
+
+          const wrongEvent: WrongLimbAttemptEvent = {
+            target,
+            attemptedLimb: validation.handType ?? 'unknown',
+            expectedLimbLabel: expectedLabel,
+            hitPoint: validation.hitPoint,
+            timestamp: timestampMs,
+          };
+          this.notifyObservers((obs) => obs.onWrongLimbAttempt?.(wrongEvent));
+        }
+      } else if (
+        validation.hasHit &&
+        validation.isCorrectLimb &&
+        validation.hitPoint &&
+        validation.handType
+      ) {
+        if (target.mechanic === 'hold') {
+          const holdTargetMs = Math.max(250, target.holdDurationMs ?? 1800);
+          target.holdAccumulatedMs = (target.holdAccumulatedMs ?? 0) + dtMs;
+          target.holdProgress = Math.min(1, target.holdAccumulatedMs / holdTargetMs);
+          if (target.holdProgress < 1) {
+            continue;
+          }
+        } else {
+          target.hitConfirmFrames = (target.hitConfirmFrames ?? 0) + 1;
+          if (target.hitConfirmFrames < this.requiredHitFrames) {
+            continue;
+          }
+        }
+
+        // Mecânica Trajeto Guiado (Path Tracing): avança waypoint até concluir a constelação
+        if (target.mechanic === 'trace' && target.traceWaypoints && target.traceWaypoints.length > 0) {
+          const currIdx = target.traceWaypoints.findIndex((wp) => !wp.reached);
+          if (currIdx >= 0) {
+            target.traceWaypoints[currIdx].reached = true;
+            const nextWp = target.traceWaypoints.find((wp) => !wp.reached);
+            if (nextWp) {
+              target.x = nextWp.x;
+              target.y = nextWp.y;
+              target.hitConfirmFrames = 0;
+              target.armedAt = timestampMs + 100;
+              this.soundManager.playPianoNote(Math.min(3, currIdx) as 0 | 1 | 2 | 3);
+              this.shockwaves.push({
+                x: validation.hitPoint.x,
+                y: validation.hitPoint.y,
+                radius: 0.01,
+                maxRadius: 0.08,
+                alpha: 0.85,
+                color: '#34d399',
+              });
+              continue;
+            }
+          }
+        }
+
         target.active = false;
         this.activeTargets.splice(i, 1);
 
@@ -215,10 +717,9 @@ export class GameRuntime {
           handType: validation.handType,
           timestamp: timestampMs,
           reactionTimeMs,
-          isCorrectLimb: validation.isCorrectLimb,
+          isCorrectLimb: true,
         };
 
-        // Calcula pontuação pela Strategy
         const scoreResult = this.scoringStrategy.calculate(
           hitEvent,
           this.score,
@@ -229,17 +730,60 @@ export class GameRuntime {
         this.score = scoreResult.totalScore;
         this.combo = scoreResult.comboCount;
         this.lastHitTime = timestampMs;
+        this.lastHitPoint = { x: target.x, y: target.y };
 
-        // Dispara efeitos visuais e notificações
+        if (this.ddaEnabled) {
+          this.ddaController.recordHit(reactionTimeMs);
+          this.metricsCollector.setDdaLevel(this.ddaController.getLevel());
+        }
+
+        const soccerMoving = isSoccerGameSpec(this.spec) && this.spec.ballMotionMode === 'moving';
+        if (soccerMoving) {
+          if (getSoccerRole(this.spec) === 'goalkeeper') {
+            this.soundManager.playGoalkeeperCatch(this.combo);
+            this.soccerEffects.push(
+              createGoalkeeperCatchEffect(
+                target,
+                validation.hitPoint,
+                validation.handType,
+                scoreResult.pointsAdded
+              )
+            );
+          } else {
+            this.soundManager.playSoccerKick(this.combo);
+            this.soccerEffects.push(
+              createKickToGoalEffect(target, validation.hitPoint, scoreResult.pointsAdded)
+            );
+          }
+        } else {
+          this.soundManager.playStarCollect(
+            target.type === 'gem' || target.type === 'soccer',
+            this.combo
+          );
+        }
+
         this.createHitEffects(validation.hitPoint.x, validation.hitPoint.y, scoreResult);
+        this.biomechanicsCollector.recordTargetHit(hitEvent.handType, reactionTimeMs, {
+          x: target.x,
+          y: target.y,
+        });
         this.notifyObservers((obs) => obs.onTargetHit?.(hitEvent, scoreResult));
         this.notifyObservers((obs) =>
           obs.onScoreUpdated?.(this.score, scoreResult.pointsAdded, this.combo)
         );
 
-        // Se ainda faltam alvos, gera o próximo
         if (currentMetrics.targetsHit + 1 < this.spec.targets) {
-          this.spawnNextTarget();
+          this.spawnNextTarget(timestampMs, landmarks);
+        }
+
+        // Máximo de 1 alvo pontuado por frame para evitar bursts acidentais
+        break;
+      } else {
+        target.hitConfirmFrames = 0;
+        if (target.mechanic === 'hold' && target.holdAccumulatedMs && target.holdAccumulatedMs > 0) {
+          const holdTargetMs = Math.max(250, target.holdDurationMs ?? 1800);
+          target.holdAccumulatedMs = Math.max(0, target.holdAccumulatedMs - dtMs * 1.5);
+          target.holdProgress = Math.min(1, target.holdAccumulatedMs / holdTargetMs);
         }
       }
     }
@@ -342,20 +886,48 @@ export class GameRuntime {
   public render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     ctx.save();
 
-    // 1. Renderiza alvos dinâmicos
+    // 1. Renderiza alvos dinâmicos, guias de trajeto e trajetória do futebol
+    const isMirrored = LateralidadeService.getInstance().getCalibration().isMirrored;
     for (const target of this.activeTargets) {
       if (!target.active) continue;
 
-      const px = target.x * width;
+      if (target.mechanic === 'trace' && target.traceWaypoints && target.traceWaypoints.length > 1) {
+        this.renderTracePath(ctx, target.traceWaypoints, width, height, isMirrored);
+      }
+
+      renderSoccerTargetPrePass(ctx, target, width, height, isMirrored);
+
+      const shakeOffset =
+        target.wrongHitFlash && target.wrongHitFlash > 0
+          ? Math.sin(target.wrongHitFlash * Math.PI * 6) * 8
+          : 0;
+      const px = target.x * width + shakeOffset;
       const py = target.y * height;
       const baseR = target.radius * Math.min(width, height);
       const pulseScale = 1 + Math.sin(target.pulsePhase) * 0.12;
-      const r = baseR * pulseScale;
+      const soccerMotion = getSoccerTargetMotion(target);
+      const motionScale = soccerMotion ? soccerMotion.visualScale : 1;
+      const armedAt = target.armedAt ?? target.spawnTime + this.spawnGraceMs;
+      const graceDuration = Math.max(1, armedAt - target.spawnTime);
+      const armingProgress =
+        armedAt > target.spawnTime
+          ? Math.max(0, Math.min(1, (this.lastRenderTimestamp - target.spawnTime) / graceDuration))
+          : 1;
+      const isArmed = this.lastRenderTimestamp >= armedAt;
+      const armScale = isArmed ? 1 : 0.72 + 0.28 * armingProgress;
+      const r = baseR * pulseScale * armScale * motionScale;
 
       ctx.save();
       ctx.translate(px, py);
+      if (!isArmed) {
+        ctx.globalAlpha = 0.52 + 0.48 * armingProgress;
+      } else if (target.blockedUntilCleared) {
+        ctx.globalAlpha = 0.68;
+      }
 
-      if (target.type === 'star') {
+      if (target.isNoGo) {
+        this.renderNoGoTarget(ctx, r, target, isMirrored);
+      } else if (target.type === 'star') {
         this.renderStar(ctx, r, target.targetLimb);
       } else if (target.type === 'fruit' || target.type === 'apple') {
         this.renderFruit(ctx, r, target.targetLimb);
@@ -366,9 +938,75 @@ export class GameRuntime {
       } else if (target.type === 'butterfly') {
         this.renderButterfly(ctx, r, target.targetLimb, target.pulsePhase);
       } else if (target.type === 'soccer' || target.type === 'ball') {
-        this.renderSoccerBall(ctx, r, target.targetLimb, target.pulsePhase);
+        const ballRotation = soccerMotion ? soccerMotion.rotation : target.pulsePhase * 0.4;
+        this.renderSoccerBall(ctx, r, target.targetLimb, ballRotation);
       } else {
         this.renderOrb(ctx, r, target.targetLimb);
+      }
+
+      // Anel radial de progresso isométrico (Hold 2s)
+      if (target.mechanic === 'hold' && !target.isNoGo) {
+        const progress = Math.max(0, Math.min(1, target.holdProgress ?? 0));
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        if (progress > 0.01) {
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+          ctx.strokeStyle = '#10b981';
+          ctx.lineWidth = 6;
+          ctx.lineCap = 'round';
+          ctx.shadowColor = '#34d399';
+          ctx.shadowBlur = 12;
+          ctx.stroke();
+        }
+
+        const remainingSec = Math.max(
+          0,
+          ((target.holdDurationMs ?? 1800) - (target.holdAccumulatedMs ?? 0)) / 1000
+        );
+        ctx.translate(0, -r * 1.48);
+        if (isMirrored) ctx.scale(-1, 1);
+        ctx.fillStyle = '#065f46';
+        ctx.beginPath();
+        ctx.roundRect(-38, -10, 76, 18, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#6ee7b7';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.font = 'bold 10px Inter, sans-serif';
+        ctx.fillStyle = '#ecfdf5';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`SEGURE ${remainingSec.toFixed(1)}s`, 0, 0);
+        ctx.restore();
+      }
+
+      // Anel visual tracejado durante período de carência ou trava anti-camping
+      if (!isArmed || target.blockedUntilCleared) {
+        ctx.save();
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.38, 0, Math.PI * 2);
+        ctx.strokeStyle = target.blockedUntilCleared
+          ? 'rgba(251, 191, 36, 0.85)'
+          : 'rgba(226, 232, 240, 0.75)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Alerta visual vermelho pulsante se membro incorreto tocou o alvo
+      if (target.wrongHitFlash && target.wrongHitFlash > 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.35, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(239, 68, 68, ${target.wrongHitFlash})`;
+        ctx.lineWidth = 4;
+        ctx.stroke();
       }
 
       ctx.restore();
@@ -408,14 +1046,14 @@ export class GameRuntime {
       ctx.restore();
     }
 
-    // 4. Renderiza Textos Flutuantes (desespelhados para leitura natural)
+    // 4. Renderiza Textos Flutuantes (desespelhados apenas quando o overlay estiver espelhado)
     for (const ft of this.floatingTexts) {
       const px = ft.x * width;
       const py = ft.y * height;
 
       ctx.save();
       ctx.translate(px, py);
-      ctx.scale(-1, 1); // Desfaz espelhamento do CSS overlay
+      if (isMirrored) ctx.scale(-1, 1);
       ctx.font = 'bold 20px Inter, sans-serif';
       ctx.fillStyle = ft.color;
       ctx.globalAlpha = ft.alpha;
@@ -426,7 +1064,126 @@ export class GameRuntime {
       ctx.restore();
     }
 
+    // 5. Renderiza cursor/aura proprioceptiva dos membros e feixe de proximidade
+    this.renderActiveLimbFeedback(ctx, width, height, isMirrored);
+
+    // 6. Renderiza animações especiais do Futebol (Defesa com luvas / Chute parabólico no gol)
+    renderSoccerAnimationEffects(
+      ctx,
+      this.soccerEffects,
+      width,
+      height,
+      isMirrored,
+      (ballCtx, ballRad, ballRot) => this.renderSoccerBallGraphic(ballCtx, ballRad, ballRot)
+    );
+
     ctx.restore();
+  }
+
+  private renderActiveLimbFeedback(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    isMirrored: boolean
+  ): void {
+    if (!this.lastLandmarks || this.lastLandmarks.length < 21) return;
+
+    const lateralidade = LateralidadeService.getInstance();
+    const activeTarget = this.activeTargets.find((t) => t.active);
+    const isLower =
+      activeTarget?.targetSegment === 'lower' ||
+      this.spec.bodySegment === 'lower_limbs' ||
+      this.spec.posture === 'standing' ||
+      this.spec.posture === 'em_pe';
+
+    const points =
+      isLower && this.lastLandmarks.length >= 33
+        ? [
+            lateralidade.getFootPoint(this.lastLandmarks, 'right', 0.35),
+            lateralidade.getFootPoint(this.lastLandmarks, 'left', 0.35),
+          ]
+        : [
+            lateralidade.getHandPoint(this.lastLandmarks, 'right', 0.35),
+            lateralidade.getHandPoint(this.lastLandmarks, 'left', 0.35),
+          ];
+
+    const baseCursorR = Math.max(12, Math.min(width, height) * 0.032);
+
+    for (const limb of points) {
+      if (!limb) continue;
+
+      const isRight = limb.side === 'right';
+      const color = isRight ? '#f97316' : '#06b6d4';
+      const fillTint = isRight ? 'rgba(249, 115, 22, 0.22)' : 'rgba(6, 182, 212, 0.22)';
+      const isRequired =
+        !activeTarget || !activeTarget.targetLimb || activeTarget.targetLimb === 'both' || activeTarget.targetLimb === limb.side;
+
+      const cx = limb.x * width;
+      const cy = limb.y * height;
+
+      // Linha sutil de proximidade quando o membro ativo aproxima-se do alvo
+      if (activeTarget && isRequired) {
+        const normDist = Math.hypot(activeTarget.x - limb.x, activeTarget.y - limb.y);
+        if (normDist < 0.32) {
+          const proximity = 1 - normDist / 0.32;
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(activeTarget.x * width, activeTarget.y * height);
+          ctx.strokeStyle = isRight
+            ? `rgba(249, 115, 22, ${0.25 + proximity * 0.55})`
+            : `rgba(6, 182, 212, ${0.25 + proximity * 0.55})`;
+          ctx.lineWidth = 1.5 + proximity * 2.5;
+          ctx.setLineDash([6, 5]);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      ctx.save();
+      ctx.globalAlpha = isRequired ? 0.92 : 0.42;
+
+      // Aura de alcance anatômico
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseCursorR, 0, Math.PI * 2);
+      ctx.fillStyle = fillTint;
+      ctx.fill();
+      ctx.lineWidth = isRequired ? 2.5 : 1.5;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+
+      // Ponto central nítido
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseCursorR * 0.32, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      // Badge compacto D / E sobre a mão ou pé requerido
+      if (isRequired) {
+        ctx.save();
+        ctx.translate(cx, cy - baseCursorR - 11);
+        if (isMirrored) ctx.scale(-1, 1);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.roundRect(-14, -9, 28, 18, 5);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.font = 'bold 10px Inter, sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(isRight ? 'D' : 'E', 0, 0);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
   }
 
   private renderStar(
@@ -509,6 +1266,8 @@ export class GameRuntime {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
     ctx.lineWidth = 2.5;
     ctx.stroke();
+
+    this.renderLimbBadge(ctx, radius, targetLimb);
   }
 
   /**
@@ -708,12 +1467,21 @@ export class GameRuntime {
     ctx: CanvasRenderingContext2D,
     radius: number,
     targetLimb?: 'right' | 'left' | 'both',
-    pulsePhase = 0
+    rotationAngle = 0
+  ): void {
+    this.renderSoccerBallGraphic(ctx, radius, rotationAngle);
+    this.renderLimbBadge(ctx, radius, targetLimb);
+  }
+
+  private renderSoccerBallGraphic(
+    ctx: CanvasRenderingContext2D,
+    radius: number,
+    rotationAngle = 0
   ): void {
     ctx.save();
 
-    // Rotação sutil conforme o tempo
-    ctx.rotate(pulsePhase * 0.4);
+    // Rotação sutil/realista conforme movimento ou respiração do alvo
+    ctx.rotate(rotationAngle);
 
     // Corpo esférico com gradiente 3D
     const ballGrad = ctx.createRadialGradient(-radius * 0.35, -radius * 0.35, radius * 0.1, 0, 0, radius);
@@ -762,8 +1530,116 @@ export class GameRuntime {
     }
 
     ctx.restore();
+  }
 
-    this.renderLimbBadge(ctx, radius, targetLimb);
+  private renderTracePath(
+    ctx: CanvasRenderingContext2D,
+    waypoints: Array<{ x: number; y: number; reached: boolean }>,
+    width: number,
+    height: number,
+    isMirrored: boolean
+  ): void {
+    ctx.save();
+    ctx.beginPath();
+    waypoints.forEach((wp, idx) => {
+      const wx = wp.x * width;
+      const wy = wp.y * height;
+      if (idx === 0) ctx.moveTo(wx, wy);
+      else ctx.lineTo(wx, wy);
+    });
+    ctx.setLineDash([8, 6]);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    waypoints.forEach((wp, idx) => {
+      const wx = wp.x * width;
+      const wy = wp.y * height;
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.beginPath();
+      ctx.arc(0, 0, wp.reached ? 13 : 15, 0, Math.PI * 2);
+      ctx.fillStyle = wp.reached ? 'rgba(16, 185, 129, 0.9)' : 'rgba(15, 23, 42, 0.85)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = wp.reached ? '#a7f3d0' : '#fbbf24';
+      ctx.stroke();
+
+      if (isMirrored) ctx.scale(-1, 1);
+      ctx.font = 'bold 11px Inter, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(wp.reached ? '✓' : String(idx + 1), 0, 0);
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
+  private renderNoGoTarget(
+    ctx: CanvasRenderingContext2D,
+    radius: number,
+    target: DynamicTarget,
+    isMirrored: boolean
+  ): void {
+    ctx.save();
+    const grad = ctx.createRadialGradient(-radius * 0.25, -radius * 0.25, 0, 0, 0, radius);
+    grad.addColorStop(0, '#fca5a5');
+    grad.addColorStop(0.55, '#ef4444');
+    grad.addColorStop(1, '#991b1b');
+
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.shadowColor = '#ef4444';
+    ctx.shadowBlur = 18;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#fee2e2';
+    ctx.stroke();
+
+    // Arco regressivo de expiração do sinal No-Go
+    if (target.expiresAt && target.expiresAt > target.spawnTime) {
+      const total = Math.max(1, target.expiresAt - target.spawnTime);
+      const remRatio = Math.max(0, Math.min(1, (target.expiresAt - this.lastRenderTimestamp) / total));
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 1.22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remRatio);
+      ctx.strokeStyle = '#fca5a5';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    }
+
+    // Símbolo X central branco
+    const arm = radius * 0.42;
+    ctx.beginPath();
+    ctx.moveTo(-arm, -arm);
+    ctx.lineTo(arm, arm);
+    ctx.moveTo(arm, -arm);
+    ctx.lineTo(-arm, arm);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Etiqueta NÃO TOQUE desespelhada
+    ctx.save();
+    ctx.translate(0, radius * 0.8 + 9);
+    if (isMirrored) ctx.scale(-1, 1);
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.roundRect(-40, -9, 80, 18, 5);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.font = 'bold 9.5px Inter, sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('NÃO TOQUE', 0, 0);
+    ctx.restore();
+
+    ctx.restore();
   }
 
   /**
@@ -775,17 +1651,23 @@ export class GameRuntime {
     targetLimb?: 'right' | 'left' | 'both'
   ): void {
     if (targetLimb && targetLimb !== 'both') {
+      const isMirrored = LateralidadeService.getInstance().getCalibration().isMirrored;
       ctx.save();
       const label = targetLimb === 'right' ? 'DIREITA' : 'ESQUERDA';
       const bgCol = targetLimb === 'right' ? '#f97316' : '#06b6d4';
+      const badgeW = 64;
+      const badgeH = 18;
       ctx.fillStyle = bgCol;
       ctx.beginPath();
-      ctx.roundRect(-26, outerR * 0.75, 52, 16, 4);
+      ctx.roundRect(-badgeW / 2, outerR * 0.78, badgeW, badgeH, 5);
       ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
 
-      // Desfaz espelhamento horizontal para texto perfeitamente legível
-      ctx.translate(0, outerR * 0.75 + 8);
-      ctx.scale(-1, 1);
+      // Desfaz espelhamento horizontal somente quando o overlay estiver espelhado
+      ctx.translate(0, outerR * 0.78 + badgeH / 2);
+      if (isMirrored) ctx.scale(-1, 1);
       ctx.font = 'bold 10px Inter, sans-serif';
       ctx.fillStyle = '#fff';
       ctx.textAlign = 'center';
@@ -801,6 +1683,10 @@ export class GameRuntime {
 
   public getStatus(): GameStatus {
     return this.status;
+  }
+
+  public setCollisionMargin(margin: number): void {
+    this.collisionMargin = Math.max(0, Math.min(0.15, margin));
   }
 
   public getStartTime(): number {
@@ -820,7 +1706,10 @@ export class GameRuntime {
   }
 
   public getSummary(): GameCompletionSummary {
-    return this.metricsCollector.getSummary(this.spec);
+    return this.metricsCollector.getSummary(
+      this.spec,
+      this.biomechanicsCollector.getSummary()
+    );
   }
 
   public getSnapshot(): RuntimeStateSnapshot {

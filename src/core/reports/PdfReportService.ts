@@ -1,17 +1,88 @@
-import { jsPDF } from 'jspdf';
+import type { jsPDF as JsPdfType } from 'jspdf';
 import type { ClinicalReportData } from './types';
 import type { GameCompletionSummary } from '../games/engine';
 import type { GameMetrics } from '../games/reach-stars';
 import type { DashboardSummaryData } from '../tracking/DashboardService';
+import type { ReachHeatmapGrid, SessionBiomechanicsSummary } from '../tracking/BiomechanicsSessionCollector';
+import { PatientProfileService } from '../patients/PatientProfileService';
+
+export interface TherapistProfile {
+  therapistName: string;
+  therapistCrefito: string;
+  clinicName: string;
+}
+
+const THERAPIST_PROFILE_STORAGE_KEY = 'rehab_therapist_profile_v1';
 
 export class PdfReportService {
   private static instance: PdfReportService | null = null;
+  private therapistProfileCache: TherapistProfile | null = null;
 
   public static getInstance(): PdfReportService {
     if (!PdfReportService.instance) {
       PdfReportService.instance = new PdfReportService();
     }
     return PdfReportService.instance;
+  }
+
+  public loadTherapistProfile(): TherapistProfile {
+    const defaults: TherapistProfile = {
+      therapistName: 'Fisioterapeuta Responsável',
+      therapistCrefito: '',
+      clinicName: 'Centro Clínico de Neuroreabilitação e Gameterapia',
+    };
+
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const raw = window.localStorage.getItem(THERAPIST_PROFILE_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<TherapistProfile>;
+          this.therapistProfileCache = {
+            therapistName: parsed.therapistName ?? defaults.therapistName,
+            therapistCrefito: parsed.therapistCrefito ?? defaults.therapistCrefito,
+            clinicName: parsed.clinicName ?? defaults.clinicName,
+          };
+          return { ...this.therapistProfileCache };
+        }
+      }
+    } catch {
+      // ignora erro de storage
+    }
+
+    if (this.therapistProfileCache) {
+      return { ...this.therapistProfileCache };
+    }
+
+    return defaults;
+  }
+
+  public saveTherapistProfile(profile: Partial<TherapistProfile>): void {
+    const current = this.loadTherapistProfile();
+    const merged: TherapistProfile = {
+      therapistName: profile.therapistName ?? current.therapistName,
+      therapistCrefito: profile.therapistCrefito ?? current.therapistCrefito,
+      clinicName: profile.clinicName ?? current.clinicName,
+    };
+    this.therapistProfileCache = merged;
+
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(THERAPIST_PROFILE_STORAGE_KEY, JSON.stringify(merged));
+      }
+    } catch {
+      // ignora erro de storage
+    }
+  }
+
+  public clearTherapistProfile(): void {
+    this.therapistProfileCache = null;
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(THERAPIST_PROFILE_STORAGE_KEY);
+      }
+    } catch {
+      // ignora erro de storage
+    }
   }
 
   /**
@@ -22,6 +93,10 @@ export class PdfReportService {
     patientOverrides?: Partial<ClinicalReportData>
   ): ClinicalReportData {
     const m = summary.metrics;
+    const bio = summary.biomechanics;
+    const hasRealBio = Boolean(bio?.hasRealData);
+    const therapist = this.loadTherapistProfile();
+
     const targets = summary.spec.targets || 20;
     const hitRate = targets > 0 ? (m.targetsHit / targets) * 100 : m.accuracyPercentage;
 
@@ -29,35 +104,70 @@ export class PdfReportService {
     const rightHandHits = m.rightLimbHits || 0;
 
     // Cálculo do Índice de Simetria Bimanual (BSI) - 100% = equilíbrio ideal 50/50
-    const ratio = Math.min(leftHandHits, rightHandHits) / (Math.max(leftHandHits, rightHandHits) || 1);
-    const bsi = Math.round(Math.min(100, Math.max(30, ratio * 100)));
+    const ratio =
+      leftHandHits + rightHandHits > 0
+        ? Math.min(leftHandHits, rightHandHits) / Math.max(leftHandHits, rightHandHits)
+        : 0;
+    const bsi =
+      leftHandHits + rightHandHits > 0
+        ? Math.round(Math.min(100, Math.max(30, ratio * 100)))
+        : 0;
 
-    // Cálculo da Suavidade (Normalized Smoothness) baseado em precisão e tempo de reação
-    const smoothness = Math.round(Math.min(98, Math.max(45, m.accuracyPercentage * 0.7 + (m.averageReactionTimeMs < 600 ? 25 : 15))));
+    // Suavidade, estabilidade, fadiga e ROM: usa medições reais MediaPipe 3D/2D quando disponíveis
+    const smoothness =
+      hasRealBio && bio
+        ? bio.smoothnessIndex
+        : Math.round(
+            Math.min(98, Math.max(45, m.accuracyPercentage * 0.7 + (m.averageReactionTimeMs < 600 ? 25 : 15)))
+          );
 
-    // Cálculo de Bradicinesia / Agilidade (tempo de reação menor que 400ms = 95%)
     const reactionSec = (m.averageReactionTimeMs || 500) / 1000;
-    const bradykinesia = Math.round(Math.min(96, Math.max(40, 100 - reactionSec * 45)));
+    const bradykinesia =
+      m.averageReactionTimeMs > 0
+        ? Math.round(Math.min(96, Math.max(40, 100 - reactionSec * 45)))
+        : 75;
 
-    // Estabilidade / Controle de Tremor (baseado no maior combo e taxa de acertos)
-    const stability = Math.round(Math.min(95, Math.max(50, (m.maxCombo / Math.max(1, m.targetsHit)) * 40 + m.accuracyPercentage * 0.55)));
+    const stability =
+      hasRealBio && bio
+        ? bio.tremorStabilityScore
+        : Math.round(
+            Math.min(95, Math.max(50, (m.maxCombo / Math.max(1, m.targetsHit)) * 40 + m.accuracyPercentage * 0.55))
+          );
 
-    // Resistência à Fadiga (estimada pelo volume e tempo sob demanda)
-    const fatigueResistance = Math.round(Math.min(94, Math.max(60, 95 - (m.elapsedSeconds / 300) * 12)));
+    const fatigueResistance =
+      hasRealBio && bio
+        ? bio.fatigueResistanceScore
+        : Math.round(Math.min(94, Math.max(60, 95 - (m.elapsedSeconds / 300) * 12)));
 
-    // Amplitude de ombro estimada (em graus)
-    const shoulderDeg = Math.round(85 + (hitRate / 100) * 45);
+    const shoulderDeg =
+      hasRealBio && bio && bio.peakShoulderElevationDeg > 0
+        ? bio.peakShoulderElevationDeg
+        : Math.round(85 + (hitRate / 100) * 45);
 
     const isAvc = (patientOverrides?.condition || 'AVC').toUpperCase().includes('AVC');
 
+    const activePatient = PatientProfileService.getInstance().getActivePatient();
+
     return {
-      patientName: patientOverrides?.patientName || 'Paciente em Reabilitação Neurofuncional',
-      patientId: patientOverrides?.patientId || `PAC-${Math.floor(10000 + Math.random() * 90000)}`,
-      condition: patientOverrides?.condition || (summary.spec.game.includes('AVC') ? 'AVC - Acidente Vascular Cerebral' : 'Doença de Parkinson'),
-      affectedLimb: patientOverrides?.affectedLimb || (summary.spec.movements.some((m) => m.includes('right')) ? 'Hemicorpo Direito' : 'Hemicorpo Esquerdo'),
-      therapistName: patientOverrides?.therapistName || 'Dr(a). Fisioterapeuta Especialista',
-      therapistCrefito: patientOverrides?.therapistCrefito || 'CREFITO-3 / 184920-F',
-      clinicName: patientOverrides?.clinicName || 'Centro Clínico de Neuroreabilitação e Gameterapia',
+      patientName:
+        patientOverrides?.patientName ||
+        activePatient?.displayName ||
+        'Paciente em Reabilitação Neurofuncional',
+      patientId:
+        patientOverrides?.patientId ||
+        activePatient?.code ||
+        `PAC-${Math.floor(10000 + Math.random() * 90000)}`,
+      condition:
+        patientOverrides?.condition ||
+        activePatient?.condition ||
+        (summary.spec.game.includes('AVC') ? 'AVC - Acidente Vascular Cerebral' : 'Doença de Parkinson'),
+      affectedLimb:
+        patientOverrides?.affectedLimb ||
+        activePatient?.affectedLimb ||
+        (summary.spec.movements.some((mv) => mv.includes('right')) ? 'Hemicorpo Direito' : 'Hemicorpo Esquerdo'),
+      therapistName: patientOverrides?.therapistName ?? therapist.therapistName,
+      therapistCrefito: patientOverrides?.therapistCrefito ?? therapist.therapistCrefito,
+      clinicName: patientOverrides?.clinicName ?? therapist.clinicName,
       sessionDate: new Date().toLocaleDateString('pt-BR'),
       sessionTime: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
 
@@ -71,9 +181,9 @@ export class PdfReportService {
       totalTargets: summary.spec.targets,
       accuracyPercentage: Math.round(m.accuracyPercentage),
 
-      averageReactionTimeMs: Math.round(m.averageReactionTimeMs || 480),
-      fastestReactionTimeMs: Math.round(m.fastestHitMs || 320),
-      maxCombo: m.maxCombo || 1,
+      averageReactionTimeMs: Math.round(m.averageReactionTimeMs || 0),
+      fastestReactionTimeMs: Math.round(m.fastestHitMs || 0),
+      maxCombo: m.maxCombo || 0,
 
       leftHandHits,
       rightHandHits,
@@ -85,12 +195,25 @@ export class PdfReportService {
       motorFatigueResistance: fatigueResistance,
       estimatedShoulderElevationDeg: shoulderDeg,
 
+      isBiomechanicsMeasured: hasRealBio,
+      trunkCompensationRate: hasRealBio ? bio?.trunkCompensationRate : undefined,
+      maxTrunkTiltDeg: hasRealBio ? bio?.maxTrunkTiltDeg : undefined,
+      pathEfficiencyIndex: hasRealBio ? bio?.pathEfficiencyIndex : undefined,
+      averageAngularVelocityDegPerSec: hasRealBio ? bio?.averageAngularVelocityDegPerSec : undefined,
+      peakAngularVelocityDegPerSec: hasRealBio ? bio?.peakAngularVelocityDegPerSec : undefined,
+      peakKneeFlexionDeg: hasRealBio ? bio?.peakKneeFlexionDeg : undefined,
+      reachHeatmap: hasRealBio ? bio?.reachHeatmap : undefined,
+
       clinicalObservations: isAvc
-        ? 'Paciente apresentou recrutamento favorável do membro parético com discreta compensação escapuloumeral no terço final. Boa capacidade de sustentação postural e redução do desuso aprendido durante as tarefas de alcance superior.'
-        : 'Observou-se início motor célere com atenuação do padrão de bradicinesia e boa manutenção da amplitude gestual ao longo do minijogo. Tremor postural manteve-se controlado durante a fase de acoplamento visomotor no alvo.',
+        ? hasRealBio && bio
+          ? `Sessão monitorada por cinemática real MediaPipe (${bio.samplesCount} quadros): pico de elevação glenoumeral medido em ${shoulderDeg}°, eficiência de trajetória de ${bio.pathEfficiencyIndex}% e taxa de compensação lateral de tronco de ${bio.trunkCompensationRate}% (máx. ${bio.maxTrunkTiltDeg}°).`
+          : 'Paciente apresentou recrutamento favorável do membro parético com boa capacidade de sustentação postural durante as tarefas de alcance.'
+        : hasRealBio && bio
+          ? `Sessão monitorada por cinemática real MediaPipe (${bio.samplesCount} quadros): agilidade de resposta média em ${Math.round(m.averageReactionTimeMs || 0)}ms, estabilidade de tremor em ${stability}% e resistência à fadiga em ${fatigueResistance}%.`
+          : 'Observou-se início motor célere com boa manutenção da amplitude gestual ao longo do minijogo e estabilidade durante o alcance.',
       recommendedConduct: isAvc
-        ? 'Manter progressão com foco na dissociação escapulotorácica e flexão glenoumeral acima de 90°. Recomenda-se introduzir alvos com variação de profundidade e incremento de velocidade.'
-        : 'Estimular pistas visuais rítmicas e exercícios de expansão postural ampla bilateral para retenção dos ganhos contra bradicinesia e festinação.',
+        ? 'Manter progressão com foco na dissociação escapulotorácica, redução de compensações de tronco e amplitude funcional acima de 90°.'
+        : 'Estimular pistas visuais rítmicas e exercícios de expansão postural ampla bilateral para retenção dos ganhos contra bradicinesia.',
       ...patientOverrides,
     };
   }
@@ -102,27 +225,77 @@ export class PdfReportService {
     metrics: GameMetrics,
     gameName = 'Minijogo Reach Stars',
     movements?: Array<{ id: string; name: string; count: number }>,
-    patientOverrides?: Partial<ClinicalReportData>
+    patientOverrides?: Partial<ClinicalReportData>,
+    biomechanics?: SessionBiomechanicsSummary
   ): ClinicalReportData {
+    const hasRealBio = Boolean(biomechanics?.hasRealData);
+    const therapist = this.loadTherapistProfile();
+
     const leftHandHits = metrics.leftHandHits || 0;
     const rightHandHits = metrics.rightHandHits || 0;
 
-    const ratio = Math.min(leftHandHits, rightHandHits) / (Math.max(leftHandHits, rightHandHits) || 1);
-    const bsi = Math.round(Math.min(100, Math.max(30, ratio * 100)));
-    const smoothness = Math.round(Math.min(98, Math.max(50, metrics.accuracyPercentage * 0.75 + 20)));
-    const bradykinesia = Math.round(Math.min(95, Math.max(40, 100 - (metrics.averageReactionTimeMs / 1000) * 45)));
-    const stability = Math.round(Math.min(96, Math.max(55, metrics.accuracyPercentage * 0.6 + (metrics.maxCombo / Math.max(1, metrics.starsCollected)) * 35)));
-    const fatigue = Math.round(Math.min(95, Math.max(65, 96 - (metrics.elapsedSeconds / 300) * 10)));
-    const grade: 'S' | 'A' | 'B' | 'C' = metrics.accuracyPercentage >= 90 ? 'S' : metrics.accuracyPercentage >= 75 ? 'A' : metrics.accuracyPercentage >= 60 ? 'B' : 'C';
+    const ratio =
+      leftHandHits + rightHandHits > 0
+        ? Math.min(leftHandHits, rightHandHits) / Math.max(leftHandHits, rightHandHits)
+        : 0;
+    const bsi =
+      leftHandHits + rightHandHits > 0
+        ? Math.round(Math.min(100, Math.max(30, ratio * 100)))
+        : 0;
+
+    const smoothness =
+      hasRealBio && biomechanics
+        ? biomechanics.smoothnessIndex
+        : Math.round(Math.min(98, Math.max(50, metrics.accuracyPercentage * 0.75 + 20)));
+    const bradykinesia =
+      metrics.averageReactionTimeMs > 0
+        ? Math.round(Math.min(95, Math.max(40, 100 - (metrics.averageReactionTimeMs / 1000) * 45)))
+        : 75;
+    const stability =
+      hasRealBio && biomechanics
+        ? biomechanics.tremorStabilityScore
+        : Math.round(
+            Math.min(96, Math.max(55, metrics.accuracyPercentage * 0.6 + (metrics.maxCombo / Math.max(1, metrics.starsCollected)) * 35))
+          );
+    const fatigue =
+      hasRealBio && biomechanics
+        ? biomechanics.fatigueResistanceScore
+        : Math.round(Math.min(95, Math.max(65, 96 - (metrics.elapsedSeconds / 300) * 10)));
+    const shoulderDeg =
+      hasRealBio && biomechanics && biomechanics.peakShoulderElevationDeg > 0
+        ? biomechanics.peakShoulderElevationDeg
+        : Math.round(80 + (metrics.accuracyPercentage / 100) * 45);
+    const grade: 'S' | 'A' | 'B' | 'C' =
+      metrics.accuracyPercentage >= 90
+        ? 'S'
+        : metrics.accuracyPercentage >= 75
+          ? 'A'
+          : metrics.accuracyPercentage >= 60
+            ? 'B'
+            : 'C';
+
+    const activePatient = PatientProfileService.getInstance().getActivePatient();
 
     return {
-      patientName: patientOverrides?.patientName || 'Paciente em Reabilitação Neurofuncional',
-      patientId: patientOverrides?.patientId || `PAC-${Math.floor(10000 + Math.random() * 90000)}`,
-      condition: patientOverrides?.condition || 'Reabilitação Neurofuncional / AVC & Parkinson',
-      affectedLimb: patientOverrides?.affectedLimb || 'Hemicorpo Acometido',
-      therapistName: patientOverrides?.therapistName || 'Dr(a). Fisioterapeuta Especialista',
-      therapistCrefito: patientOverrides?.therapistCrefito || 'CREFITO-3 / 184920-F',
-      clinicName: patientOverrides?.clinicName || 'Centro Clínico de Neuroreabilitação e Gameterapia',
+      patientName:
+        patientOverrides?.patientName ||
+        activePatient?.displayName ||
+        'Paciente em Reabilitação Neurofuncional',
+      patientId:
+        patientOverrides?.patientId ||
+        activePatient?.code ||
+        `PAC-${Math.floor(10000 + Math.random() * 90000)}`,
+      condition:
+        patientOverrides?.condition ||
+        activePatient?.condition ||
+        'Reabilitação Neurofuncional / AVC & Parkinson',
+      affectedLimb:
+        patientOverrides?.affectedLimb ||
+        activePatient?.affectedLimb ||
+        'Hemicorpo Acometido',
+      therapistName: patientOverrides?.therapistName ?? therapist.therapistName,
+      therapistCrefito: patientOverrides?.therapistCrefito ?? therapist.therapistCrefito,
+      clinicName: patientOverrides?.clinicName ?? therapist.clinicName,
       sessionDate: new Date().toLocaleDateString('pt-BR'),
       sessionTime: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
 
@@ -136,9 +309,9 @@ export class PdfReportService {
       totalTargets: metrics.totalAttempts || metrics.starsCollected,
       accuracyPercentage: Math.round(metrics.accuracyPercentage),
 
-      averageReactionTimeMs: Math.round(metrics.averageReactionTimeMs || 490),
-      fastestReactionTimeMs: Math.round(metrics.fastestHitMs || 310),
-      maxCombo: metrics.maxCombo || 1,
+      averageReactionTimeMs: Math.round(metrics.averageReactionTimeMs || 0),
+      fastestReactionTimeMs: Math.round(metrics.fastestHitMs || 0),
+      maxCombo: metrics.maxCombo || 0,
 
       leftHandHits,
       rightHandHits,
@@ -148,12 +321,22 @@ export class PdfReportService {
       bradykinesiaIndex: bradykinesia,
       tremorStabilityScore: stability,
       motorFatigueResistance: fatigue,
-      estimatedShoulderElevationDeg: Math.round(80 + (metrics.accuracyPercentage / 100) * 45),
+      estimatedShoulderElevationDeg: shoulderDeg,
+
+      isBiomechanicsMeasured: hasRealBio,
+      trunkCompensationRate: hasRealBio ? biomechanics?.trunkCompensationRate : undefined,
+      maxTrunkTiltDeg: hasRealBio ? biomechanics?.maxTrunkTiltDeg : undefined,
+      pathEfficiencyIndex: hasRealBio ? biomechanics?.pathEfficiencyIndex : undefined,
+      averageAngularVelocityDegPerSec: hasRealBio ? biomechanics?.averageAngularVelocityDegPerSec : undefined,
+      peakAngularVelocityDegPerSec: hasRealBio ? biomechanics?.peakAngularVelocityDegPerSec : undefined,
+      reachHeatmap: hasRealBio ? biomechanics?.reachHeatmap : undefined,
 
       movementsList: movements,
 
       clinicalObservations:
-        'Sessão com excelente índice de engajamento sensoriomotor. O paciente atingiu as metas de repetição com estabilidade articular satisfatória e evolução positiva nos intervalos entre disparos motores.',
+        hasRealBio && biomechanics
+          ? `Sessão com medição cinemática real (${biomechanics.samplesCount} quadros): pico de elevação de ombro em ${shoulderDeg}°, eficiência de trajeto em ${biomechanics.pathEfficiencyIndex}% e compensação de tronco em ${biomechanics.trunkCompensationRate}%.`
+          : 'Sessão com excelente índice de engajamento sensoriomotor. O paciente atingiu as metas de repetição com estabilidade articular satisfatória.',
       recommendedConduct:
         'Dar seguimento ao plano terapêutico com aumento gradual das exigências de amplitude de alcance e estímulo bimanual simétrico.',
       ...patientOverrides,
@@ -161,54 +344,95 @@ export class PdfReportService {
   }
 
   /**
-   * Converte dados consolidados do dashboard em laudo evolutivo
+   * Converte dados consolidados reais do dashboard em laudo evolutivo (zero valores fictícios)
    */
   public createFromDashboard(
     dashboardData: DashboardSummaryData,
     patientOverrides?: Partial<ClinicalReportData>
   ): ClinicalReportData {
-    const accuracy = Math.round(dashboardData.averageAccuracy || 88);
-    const grade: 'S' | 'A' | 'B' | 'C' = accuracy >= 90 ? 'S' : accuracy >= 75 ? 'A' : 'B';
+    const therapist = this.loadTherapistProfile();
+    const agg = dashboardData.aggregatedBiomechanics;
+    const accuracy = Math.round(dashboardData.averageAccuracy || 0);
+    const grade: 'S' | 'A' | 'B' | 'C' = dashboardData.clinicalGrade ?? 'C';
+
+    const totalHandHits = agg.leftHandHits + agg.rightHandHits;
+    const ratio =
+      totalHandHits > 0
+        ? Math.min(agg.leftHandHits, agg.rightHandHits) / Math.max(agg.leftHandHits, agg.rightHandHits)
+        : 0;
+    const bsi = totalHandHits > 0 ? Math.round(Math.min(100, Math.max(30, ratio * 100))) : 0;
+
+    const bradykinesia =
+      agg.averageReactionTimeMs > 0
+        ? Math.round(Math.min(96, Math.max(40, 100 - (agg.averageReactionTimeMs / 1000) * 45)))
+        : 0;
+
+    const smoothness = agg.hasRealBiomechanics ? agg.smoothnessIndex : accuracy;
+    const stability = agg.hasRealBiomechanics ? agg.tremorStabilityScore : 0;
+    const fatigue = agg.hasRealBiomechanics ? agg.fatigueResistanceScore : 0;
+    const shoulderDeg = agg.hasRealBiomechanics ? agg.avgShoulderElevationDeg : 0;
+
+    const activePatient = PatientProfileService.getInstance().getActivePatient();
 
     return {
-      patientName: patientOverrides?.patientName || 'Paciente em Acompanhamento Longitudinal',
-      patientId: patientOverrides?.patientId || `PAC-${Math.floor(10000 + Math.random() * 90000)}`,
-      condition: patientOverrides?.condition || 'Acompanhamento Evolutivo Neurofuncional',
-      affectedLimb: patientOverrides?.affectedLimb || 'Bilateral / Segmentar',
-      therapistName: patientOverrides?.therapistName || 'Dr(a). Fisioterapeuta Especialista',
-      therapistCrefito: patientOverrides?.therapistCrefito || 'CREFITO-3 / 184920-F',
-      clinicName: patientOverrides?.clinicName || 'Centro Clínico de Neuroreabilitação e Gameterapia',
+      patientName:
+        patientOverrides?.patientName ||
+        activePatient?.displayName ||
+        'Paciente em Acompanhamento Longitudinal',
+      patientId:
+        patientOverrides?.patientId ||
+        activePatient?.code ||
+        `PAC-${Math.floor(10000 + Math.random() * 90000)}`,
+      condition:
+        patientOverrides?.condition ||
+        activePatient?.condition ||
+        'Acompanhamento Evolutivo Neurofuncional',
+      affectedLimb:
+        patientOverrides?.affectedLimb ||
+        activePatient?.affectedLimb ||
+        'Bilateral / Segmentar',
+      therapistName: patientOverrides?.therapistName ?? therapist.therapistName,
+      therapistCrefito: patientOverrides?.therapistCrefito ?? therapist.therapistCrefito,
+      clinicName: patientOverrides?.clinicName ?? therapist.clinicName,
       sessionDate: new Date().toLocaleDateString('pt-BR'),
       sessionTime: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
 
       gameName: 'Relatório Evolutivo Multissessões',
-      scenarioName: 'Consolidado Histórico de Gameterapia',
-      protocolDescription: `Histórico clínico agregado de ${dashboardData.totalSessions} sessões e ${dashboardData.totalMovements} repetições registradas.`,
-      durationSeconds: dashboardData.totalDurationSeconds || 600,
+      scenarioName: 'Consolidado Histórico Real de Gameterapia',
+      protocolDescription: `Histórico clínico real agregado de ${dashboardData.totalSessions} sessões e ${dashboardData.totalMovements} repetições registradas.`,
+      durationSeconds: dashboardData.totalDurationSeconds,
       totalScore: dashboardData.totalMovements * 10,
       performanceGrade: grade,
       targetsHit: dashboardData.totalMovements,
       totalTargets: dashboardData.totalMovements,
       accuracyPercentage: accuracy,
 
-      averageReactionTimeMs: 440,
-      fastestReactionTimeMs: 290,
-      maxCombo: 12,
+      averageReactionTimeMs: agg.averageReactionTimeMs,
+      fastestReactionTimeMs: agg.fastestReactionTimeMs,
+      maxCombo: agg.maxCombo,
 
-      leftHandHits: Math.round(dashboardData.totalMovements * 0.48),
-      rightHandHits: Math.round(dashboardData.totalMovements * 0.52),
+      leftHandHits: agg.leftHandHits,
+      rightHandHits: agg.rightHandHits,
 
-      bimanualSymmetryIndex: 86,
-      movementSmoothnessIndex: accuracy,
-      bradykinesiaIndex: 82,
-      tremorStabilityScore: 88,
-      motorFatigueResistance: 84,
-      estimatedShoulderElevationDeg: 115,
+      bimanualSymmetryIndex: bsi,
+      movementSmoothnessIndex: smoothness,
+      bradykinesiaIndex: bradykinesia,
+      tremorStabilityScore: stability,
+      motorFatigueResistance: fatigue,
+      estimatedShoulderElevationDeg: shoulderDeg,
+
+      isBiomechanicsMeasured: agg.hasRealBiomechanics,
+      trunkCompensationRate: agg.hasRealBiomechanics ? agg.trunkCompensationRate : undefined,
+      reachHeatmap: agg.reachHeatmap,
 
       clinicalObservations:
-        `Análise longitudinal demonstra retenção das adaptações neurais ao longo da semana (${dashboardData.totalSessions} sessões concluídas). Curva de evolução semanal aponta ganhos progressivos na taxa de acerto e consistência temporal.`,
+        dashboardData.totalSessions > 0
+          ? `Análise longitudinal real baseada em ${dashboardData.totalSessions} sessões concluídas e ${dashboardData.totalMovements} movimentos válidos (precisão média de ${accuracy}%).`
+          : 'Ainda não há sessões concluídas registradas neste navegador. Inicie uma sessão para gerar o consolidado longitudinal real.',
       recommendedConduct:
-        'Progredir complexidade dos cenários virtuais e iniciar transição para tarefas funcionais de alcance bimanual com tempos de reação reduzidos.',
+        dashboardData.totalSessions > 0
+          ? 'Progredir complexidade dos cenários virtuais conforme a evolução observada na precisão e amplitude articular medida.'
+          : 'Realizar sessão inicial de gameterapia para estabelecer a linha de base clínica do paciente.',
       ...patientOverrides,
     };
   }
@@ -216,7 +440,8 @@ export class PdfReportService {
   /**
    * Constrói e formata o documento PDF clínico formal (2 páginas A4) com gráficos vetoriais nativos
    */
-  public generateClinicalPdf(data: ClinicalReportData): jsPDF {
+  public async generateClinicalPdf(data: ClinicalReportData): Promise<JsPdfType> {
+    const { jsPDF } = await import('jspdf');
     const doc = new jsPDF({
       orientation: 'portrait',
       unit: 'mm',
@@ -231,7 +456,13 @@ export class PdfReportService {
     this.renderPatientCard(doc, data, 32);
     this.renderSessionMetricsGrid(doc, data, 70);
     this.renderLateralDistributionBar(doc, data, 116);
-    this.renderRadarChart(doc, data, 105, 178, 26);
+    const hasHeatmap = Boolean(data.reachHeatmap && data.reachHeatmap.totalHits > 0);
+    if (hasHeatmap) {
+      this.renderRadarChart(doc, data, 58, 181, 21, true);
+      this.renderReachHeatmap(doc, data.reachHeatmap!, 118, 151, 76, 56);
+    } else {
+      this.renderRadarChart(doc, data, 105, 178, 26, false);
+    }
     this.renderFooter(doc, 1, 2);
 
     // =========================================================================
@@ -251,8 +482,8 @@ export class PdfReportService {
   /**
    * Faz o download do arquivo PDF no navegador
    */
-  public downloadReport(data: ClinicalReportData, customFilename?: string): void {
-    const doc = this.generateClinicalPdf(data);
+  public async downloadReport(data: ClinicalReportData, customFilename?: string): Promise<void> {
+    const doc = await this.generateClinicalPdf(data);
     const sanitizedPatient = data.patientName.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
     const filename =
       customFilename ||
@@ -265,7 +496,7 @@ export class PdfReportService {
   // SUB-ROTINAS DE RENDERIZAÇÃO VETORIAL DA PÁGINA 1
   // =========================================================================
 
-  private renderHeader(doc: jsPDF, data: ClinicalReportData, pageNumber: number): void {
+  private renderHeader(doc: JsPdfType, data: ClinicalReportData, pageNumber: number): void {
     // Faixa superior azul institucional
     doc.setFillColor(15, 23, 42); // slate-900
     doc.rect(0, 0, 210, 24, 'F');
@@ -307,7 +538,7 @@ export class PdfReportService {
     doc.text(`Doc ID: ${data.patientId}`, 196, 17, { align: 'right' });
   }
 
-  private renderPatientCard(doc: jsPDF, data: ClinicalReportData, startY: number): void {
+  private renderPatientCard(doc: JsPdfType, data: ClinicalReportData, startY: number): void {
     doc.setFillColor(248, 250, 252); // slate-50
     doc.setDrawColor(226, 232, 240); // slate-200
     doc.setLineWidth(0.4);
@@ -376,10 +607,13 @@ export class PdfReportService {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(15, 23, 42);
-    doc.text(`${data.therapistName} (${data.therapistCrefito})`, 138, startY + 24);
+    const crefitoLabel = data.therapistCrefito?.trim()
+      ? data.therapistCrefito.trim()
+      : 'Registro não informado';
+    doc.text(`${data.therapistName} (${crefitoLabel})`, 138, startY + 24);
   }
 
-  private renderSessionMetricsGrid(doc: jsPDF, data: ClinicalReportData, startY: number): void {
+  private renderSessionMetricsGrid(doc: JsPdfType, data: ClinicalReportData, startY: number): void {
     // Título da Seção
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
@@ -465,7 +699,7 @@ export class PdfReportService {
     });
   }
 
-  private renderLateralDistributionBar(doc: jsPDF, data: ClinicalReportData, startY: number): void {
+  private renderLateralDistributionBar(doc: JsPdfType, data: ClinicalReportData, startY: number): void {
     const total = data.leftHandHits + data.rightHandHits || 1;
     const leftPct = Math.round((data.leftHandHits / total) * 100);
     const rightPct = Math.round((data.rightHandHits / total) * 100);
@@ -523,12 +757,17 @@ export class PdfReportService {
       { align: 'right' }
     );
 
-    // Resumo do BSI
+    // Resumo do BSI e ROM real vs estimada
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(15, 23, 42);
+    const romLabel = data.isBiomechanicsMeasured ? 'Medida 3D' : 'Estimada';
+    const trunkSuffix =
+      data.isBiomechanicsMeasured && data.trunkCompensationRate !== undefined
+        ? ` • Comp. Tronco: ${data.trunkCompensationRate}%`
+        : '';
     doc.text(
-      `Índice BSI Calculado: ${data.bimanualSymmetryIndex}% • Amplitude Ativa de Ombro Estimada: ${data.estimatedShoulderElevationDeg}°`,
+      `BSI: ${data.bimanualSymmetryIndex}% • Elevação Ombro (${romLabel}): ${data.estimatedShoulderElevationDeg}°${trunkSuffix}`,
       105,
       barY + barH + 4.5,
       { align: 'center' }
@@ -536,16 +775,23 @@ export class PdfReportService {
   }
 
   private renderRadarChart(
-    doc: jsPDF,
+    doc: JsPdfType,
     data: ClinicalReportData,
     cx: number,
     cy: number,
-    radius: number
+    radius: number,
+    compactWithHeatmap = false
   ): void {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(15, 23, 42);
-    doc.text('4. MAPA RADAR DOS 6 DOMÍNIOS NEUROFUNCIONAIS BIOMECÂNICOS', 14, 142);
+    doc.text(
+      compactWithHeatmap
+        ? '4. MAPA RADAR NEUROFUNCIONAL & COBERTURA ESPACIAL (4x4)'
+        : '4. MAPA RADAR DOS 6 DOMÍNIOS NEUROFUNCIONAIS BIOMECÂNICOS',
+      14,
+      142
+    );
 
     const domains = [
       { name: 'Simetria (BSI)', score: data.bimanualSymmetryIndex },
@@ -664,11 +910,73 @@ export class PdfReportService {
     );
   }
 
+  private renderReachHeatmap(
+    doc: JsPdfType,
+    heatmap: ReachHeatmapGrid,
+    x: number,
+    y: number,
+    width: number,
+    height: number
+  ): void {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(30, 41, 59);
+    doc.text('MAPA DE CALOR ESPACIAL (ESQ <-> DIR)', x + width / 2, y - 3, { align: 'center' });
+
+    const maxHits = Math.max(1, ...heatmap.cells.map((c) => c.hits));
+    const cellW = width / 4;
+    const cellH = height / 4;
+
+    for (const cell of heatmap.cells) {
+      const cx = x + cell.col * cellW;
+      const cy = y + cell.row * cellH;
+      const ratio = cell.hits / maxHits;
+
+      if (cell.attempts === 0) {
+        doc.setFillColor(248, 250, 252);
+      } else if (ratio >= 0.75) {
+        doc.setFillColor(16, 185, 129);
+      } else if (ratio >= 0.45) {
+        doc.setFillColor(6, 182, 212);
+      } else if (ratio >= 0.2) {
+        doc.setFillColor(125, 211, 252);
+      } else {
+        doc.setFillColor(253, 224, 71);
+      }
+
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.25);
+      doc.rect(cx + 0.6, cy + 0.6, cellW - 1.2, cellH - 1.2, 'FD');
+
+      const darkBg = cell.attempts > 0 && ratio >= 0.45;
+      doc.setTextColor(darkBg ? 255 : 15, darkBg ? 255 : 23, darkBg ? 255 : 42);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.text(`${cell.hits}`, cx + cellW / 2, cy + cellH / 2 + 0.5, { align: 'center' });
+
+      if (cell.hits > 0) {
+        const avgRt = Math.round(cell.totalReactionTimeMs / cell.hits);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(5);
+        doc.text(`${avgRt}ms`, cx + cellW / 2, cy + cellH - 2, { align: 'center' });
+      }
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.8);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Esq (Sup/Inf)', x, y + height + 3.5);
+    doc.text(`Total: ${heatmap.totalHits} alcances`, x + width / 2, y + height + 3.5, {
+      align: 'center',
+    });
+    doc.text('Dir (Sup/Inf)', x + width, y + height + 3.5, { align: 'right' });
+  }
+
   // =========================================================================
   // SUB-ROTINAS DE RENDERIZAÇÃO VETORIAL DA PÁGINA 2
   // =========================================================================
 
-  private renderScientificAnalysisSection(doc: jsPDF, data: ClinicalReportData, startY: number): void {
+  private renderScientificAnalysisSection(doc: JsPdfType, data: ClinicalReportData, startY: number): void {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(15, 23, 42);
@@ -691,8 +999,13 @@ export class PdfReportService {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(51, 65, 85);
+    const romQualifier = data.isBiomechanicsMeasured ? 'medida por visão 3D' : 'estimada';
+    const trunkDetail =
+      data.isBiomechanicsMeasured && data.trunkCompensationRate !== undefined
+        ? ` Taxa de compensação de tronco medida em ${data.trunkCompensationRate}% (pico ${data.maxTrunkTiltDeg ?? 0}°).`
+        : '';
     const avcText =
-      `O índice de suavidade motora (${data.movementSmoothnessIndex}%) e o BSI (${data.bimanualSymmetryIndex}%) refletem a transição da cinemática em degraus (fragmentada) para trajetórias mais retilíneas com recrutamento de sinergias corticais voluntárias. A elevação articular estimada de ${data.estimatedShoulderElevationDeg}° indica ganho de amplitude funcional essencial para atividades de vida diária (AVDs), com redução progressiva de compensações de tronco e abdução excessiva de cotovelo.`;
+      `O índice de suavidade motora (${data.movementSmoothnessIndex}%) e o BSI (${data.bimanualSymmetryIndex}%) refletem a transição da cinemática em degraus (fragmentada) para trajetórias mais retilíneas com recrutamento de sinergias corticais voluntárias. A elevação articular ${romQualifier} de ${data.estimatedShoulderElevationDeg}° indica ganho de amplitude funcional essencial para AVDs.${trunkDetail}`;
     doc.text(doc.splitTextToSize(avcText, 172), 19, startY + 14);
 
     // Box 2: Perspectiva de Doença de Parkinson
@@ -717,7 +1030,7 @@ export class PdfReportService {
     doc.text(doc.splitTextToSize(parkinsonText, 172), 19, startY + 43);
   }
 
-  private renderNormativeTable(doc: jsPDF, data: ClinicalReportData, startY: number): void {
+  private renderNormativeTable(doc: JsPdfType, data: ClinicalReportData, startY: number): void {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(15, 23, 42);
@@ -772,7 +1085,7 @@ export class PdfReportService {
         ref: 'Índice de Queda Neuromuscular (Enoka et al.)',
       },
       {
-        param: 'Amplitude Elevação de Ombro',
+        param: `Amplitude Ombro (${data.isBiomechanicsMeasured ? 'Medida' : 'Estimada'})`,
         value: `${data.estimatedShoulderElevationDeg}°`,
         target: '>= 90° (Flexão glenoumeral)',
         ref: 'Goniometria Funcional de Ombro (Magee, 2014)',
@@ -816,7 +1129,7 @@ export class PdfReportService {
     doc.rect(14, startY + 3.5, 182, rowHeight * 7, 'D');
   }
 
-  private renderTherapistConclusionSection(doc: jsPDF, data: ClinicalReportData, startY: number): void {
+  private renderTherapistConclusionSection(doc: JsPdfType, data: ClinicalReportData, startY: number): void {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(15, 23, 42);
@@ -854,7 +1167,7 @@ export class PdfReportService {
     doc.text(doc.splitTextToSize(data.recommendedConduct, 172), 18, startY + 51);
   }
 
-  private renderSignatureAndStampSection(doc: jsPDF, data: ClinicalReportData, startY: number): void {
+  private renderSignatureAndStampSection(doc: JsPdfType, data: ClinicalReportData, startY: number): void {
     const lineY = startY + 22;
 
     // Linha de assinatura do Fisioterapeuta
@@ -870,8 +1183,11 @@ export class PdfReportService {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
+    const crefitoText = data.therapistCrefito?.trim()
+      ? data.therapistCrefito.trim()
+      : 'Registro não informado';
     doc.text(
-      `Fisioterapeuta Especialista em Neurofuncional • Registro Profissional: ${data.therapistCrefito}`,
+      `Fisioterapeuta Especialista em Neurofuncional • Registro Profissional: ${crefitoText}`,
       105,
       lineY + 9.5,
       { align: 'center' }
@@ -888,7 +1204,7 @@ export class PdfReportService {
     );
   }
 
-  private renderFooter(doc: jsPDF, currentPage: number, totalPages: number): void {
+  private renderFooter(doc: JsPdfType, currentPage: number, totalPages: number): void {
     const footerY = 288;
     doc.setDrawColor(226, 232, 240);
     doc.setLineWidth(0.3);

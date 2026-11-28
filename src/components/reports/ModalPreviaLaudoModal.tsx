@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { ClinicalReportData } from '../../core/reports/types';
 import { PdfReportService } from '../../core/reports/PdfReportService';
+import { useAccessibleModal } from '../common/useAccessibleModal';
 
 export interface ModalPreviaLaudoModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ export const ModalPreviaLaudoModal: React.FC<ModalPreviaLaudoModalProps> = ({
   onClose,
   reportData: initialData,
 }) => {
+  const dialogRef = useAccessibleModal(isOpen, onClose);
   const [formData, setFormData] = useState<ClinicalReportData>(initialData);
   const [isGenerating, setIsGenerating] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
@@ -33,10 +35,16 @@ export const ModalPreviaLaudoModal: React.FC<ModalPreviaLaudoModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     setIsGenerating(true);
     try {
-      PdfReportService.getInstance().downloadReport(formData);
+      const reportService = PdfReportService.getInstance();
+      reportService.saveTherapistProfile({
+        therapistName: formData.therapistName,
+        therapistCrefito: formData.therapistCrefito,
+        clinicName: formData.clinicName,
+      });
+      await reportService.downloadReport(formData);
       setDownloadSuccess(true);
       setTimeout(() => setDownloadSuccess(false), 4000);
     } catch (err) {
@@ -47,8 +55,17 @@ export const ModalPreviaLaudoModal: React.FC<ModalPreviaLaudoModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-2xl bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Prévia do Laudo Clínico Fisioterapêutico"
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="relative w-full max-w-2xl bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] focus:outline-none"
+      >
         {/* Cabeçalho */}
         <div className="px-6 py-4 bg-slate-800/90 border-b border-slate-700/80 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -96,12 +113,22 @@ export const ModalPreviaLaudoModal: React.FC<ModalPreviaLaudoModalProps> = ({
 
           {/* Domínios Neurobiomecânicos Calculados */}
           <div className="bg-slate-950/50 p-4 rounded-2xl border border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="font-bold text-slate-300 flex items-center gap-1.5 text-xs">
                 <Activity className="w-4 h-4 text-blue-400" />
                 Domínios Biomecânicos Inclusos no Gráfico Radar do PDF:
               </span>
-              <span className="text-[10px] text-slate-400">6 Eixos Vetoriais</span>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  formData.isBiomechanicsMeasured
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                }`}
+              >
+                {formData.isBiomechanicsMeasured
+                  ? 'Medição Real (MediaPipe 3D/2D)'
+                  : 'Estimativa (Sem telemetria contínua)'}
+              </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
@@ -126,9 +153,23 @@ export const ModalPreviaLaudoModal: React.FC<ModalPreviaLaudoModalProps> = ({
                 <span className="font-mono font-bold text-teal-400">{formData.motorFatigueResistance}%</span>
               </div>
               <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 flex justify-between">
-                <span className="text-slate-400">ROM Ombro Estimada:</span>
+                <span className="text-slate-400">
+                  {formData.isBiomechanicsMeasured ? 'ROM Ombro (Medida):' : 'ROM Ombro (Est.):'}
+                </span>
                 <span className="font-mono font-bold text-rose-400">{formData.estimatedShoulderElevationDeg}°</span>
               </div>
+              {formData.isBiomechanicsMeasured && formData.trunkCompensationRate !== undefined && (
+                <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 flex justify-between">
+                  <span className="text-slate-400">Compensação Tronco:</span>
+                  <span className="font-mono font-bold text-orange-400">{formData.trunkCompensationRate}%</span>
+                </div>
+              )}
+              {formData.isBiomechanicsMeasured && formData.pathEfficiencyIndex !== undefined && (
+                <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 flex justify-between">
+                  <span className="text-slate-400">Eficiência Trajeto:</span>
+                  <span className="font-mono font-bold text-cyan-400">{formData.pathEfficiencyIndex}%</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -180,12 +221,26 @@ export const ModalPreviaLaudoModal: React.FC<ModalPreviaLaudoModalProps> = ({
 
               <div>
                 <label className="text-[10px] text-slate-400 font-semibold block mb-1">
-                  Fisioterapeuta & CREFITO
+                  Nome do Fisioterapeuta
+                </label>
+                <input
+                  type="text"
+                  value={formData.therapistName}
+                  onChange={(e) => setFormData({ ...formData, therapistName: e.target.value })}
+                  placeholder="Dr(a). Nome Completo"
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] text-slate-400 font-semibold block mb-1">
+                  Registro Profissional (CREFITO)
                 </label>
                 <input
                   type="text"
                   value={formData.therapistCrefito}
                   onChange={(e) => setFormData({ ...formData, therapistCrefito: e.target.value })}
+                  placeholder="Ex: CREFITO-3 / 000000-F"
                   className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500"
                 />
               </div>

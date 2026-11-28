@@ -1,3 +1,4 @@
+import { LateralidadeService } from '../../motion/LateralidadeService';
 import type { HandType, StarData, StarType } from './types';
 
 export class Star {
@@ -6,19 +7,24 @@ export class Star {
   public y: number;
   public radius: number;
   public points: number;
-  public readonly spawnTime: number;
+  public spawnTime: number;
 
   public collected: boolean = false;
   public collectedBy?: HandType;
   public collectedAt?: number;
   public starType: StarType;
+  public targetLimb?: 'right' | 'left' | 'both';
   public pulsePhase: number = 0;
 
-  // Estados da Animação de Coleta
+  // Estados da Animação de Coleta, Proteção Anti-Camping e Alerta de Mão Incorreta
   public isCollecting: boolean = false;
   public collectProgress: number = 0;
-  public collectDurationMs: number = 280; // Duração da animação de implosão/brilho
+  public collectDurationMs: number = 280;
   public isFinished: boolean = false;
+  public wrongHitFlash: number = 0;
+  public armedAt: number;
+  public blockedUntilCleared: boolean = false;
+  public hitConfirmFrames: number = 0;
 
   constructor(
     x: number,
@@ -26,7 +32,9 @@ export class Star {
     radius = 0.065,
     points = 10,
     starType: StarType = 'standard',
-    spawnTime = performance.now()
+    spawnTime = performance.now(),
+    targetLimb: 'right' | 'left' | 'both' = 'both',
+    spawnGraceMs = 450
   ) {
     this.id = `star_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     this.x = x;
@@ -35,6 +43,8 @@ export class Star {
     this.points = points;
     this.starType = starType;
     this.spawnTime = spawnTime;
+    this.armedAt = spawnTime + spawnGraceMs;
+    this.targetLimb = targetLimb;
   }
 
   public static spawnRandom(bounds?: {
@@ -44,6 +54,9 @@ export class Star {
     maxY?: number;
     radius?: number;
     type?: StarType;
+    targetLimb?: 'right' | 'left' | 'both';
+    spawnTime?: number;
+    spawnGraceMs?: number;
   }): Star {
     const minX = bounds?.minX ?? 0.15;
     const maxX = bounds?.maxX ?? 0.85;
@@ -52,14 +65,28 @@ export class Star {
     const radius = bounds?.radius ?? 0.065;
     const starType = bounds?.type ?? (Math.random() > 0.8 ? 'golden' : 'standard');
     const points = starType === 'golden' ? 25 : 10;
+    const spawnTime = bounds?.spawnTime ?? performance.now();
 
     const x = minX + Math.random() * (maxX - minX);
     const y = minY + Math.random() * (maxY - minY);
 
-    return new Star(x, y, radius, points, starType);
+    return new Star(
+      x,
+      y,
+      radius,
+      points,
+      starType,
+      spawnTime,
+      bounds?.targetLimb ?? 'both',
+      bounds?.spawnGraceMs ?? 450
+    );
   }
 
   public update(dtMs: number): void {
+    if (this.wrongHitFlash > 0) {
+      this.wrongHitFlash = Math.max(0, this.wrongHitFlash - dtMs / 350);
+    }
+
     if (this.isCollecting) {
       this.collectProgress += dtMs / this.collectDurationMs;
       if (this.collectProgress >= 1.0) {
@@ -70,13 +97,9 @@ export class Star {
     }
 
     if (this.collected) return;
-    // Animação de pulsação suave contínua
     this.pulsePhase = (this.pulsePhase + (dtMs / 1000) * 4) % (Math.PI * 2);
   }
 
-  /**
-   * Inicia a animação de coleta e marca a estrela como pontuada
-   */
   public collect(hand: HandType, timestampMs = performance.now()): number {
     if (this.collected) return 0;
     this.collected = true;
@@ -101,38 +124,47 @@ export class Star {
       collectedBy: this.collectedBy,
       collectedAt: this.collectedAt,
       starType: this.starType,
+      targetLimb: this.targetLimb,
       pulsePhase: this.pulsePhase,
     };
   }
 
-  /**
-   * Renderiza a estrela ou a sua animação de coleta no Canvas
-   */
-  public render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  public render(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    currentTimeMs = performance.now()
+  ): void {
     if (this.isFinished) return;
 
-    const cx = this.x * width;
+    const shakeOffset =
+      this.wrongHitFlash > 0 ? Math.sin(this.wrongHitFlash * Math.PI * 6) * 8 : 0;
+    const cx = this.x * width + shakeOffset;
     const cy = this.y * height;
-    const baseRadius = this.radius * width;
+    const baseRadius = this.radius * Math.min(width, height);
 
     const isGolden = this.starType === 'golden';
-    const mainColor = isGolden ? '#facc15' : '#38bdf8';
+    const mainColor =
+      this.targetLimb === 'right'
+        ? '#f97316'
+        : this.targetLimb === 'left'
+          ? '#06b6d4'
+          : isGolden
+            ? '#facc15'
+            : '#38bdf8';
 
     ctx.save();
 
-    // 1. Renderização durante a Animação de Coleta (Implosão, Rotação e Flash de Luz)
     if (this.isCollecting) {
-      const p = this.collectProgress; // 0.0 a 1.0
-      // Escala: inicia em 1.0, infla para 1.2 e implode para 0.0
+      const p = this.collectProgress;
       const scale = p < 0.25 ? 1.0 + p * 0.8 : Math.max(0, 1.2 - (p - 0.25) * 1.6);
       const alpha = Math.max(0, 1.0 - p);
-      const rotation = p * Math.PI * 3; // Rotação rápida na coleta
+      const rotation = p * Math.PI * 3;
 
       ctx.globalAlpha = alpha;
       ctx.translate(cx, cy);
       ctx.rotate(rotation);
 
-      // Flash brilhante no centro da estrela
       ctx.beginPath();
       ctx.arc(0, 0, baseRadius * scale * 1.5, 0, Math.PI * 2);
       ctx.fillStyle = isGolden ? 'rgba(254, 240, 138, 0.9)' : 'rgba(224, 242, 254, 0.9)';
@@ -140,7 +172,6 @@ export class Star {
       ctx.shadowBlur = 20;
       ctx.fill();
 
-      // Polígono da estrela encolhendo com rotação
       this.drawStarPolygon(ctx, 0, 0, 5, baseRadius * scale, baseRadius * scale * 0.45);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
@@ -149,24 +180,59 @@ export class Star {
       return;
     }
 
-    // 2. Renderização em estado normal (Flutuando e Pulsando)
-    const animatedRadius = baseRadius * (1.0 + Math.sin(this.pulsePhase) * 0.1);
-    const glowColor = isGolden ? 'rgba(250, 204, 21, 0.45)' : 'rgba(56, 189, 248, 0.45)';
+    const graceDuration = Math.max(1, this.armedAt - this.spawnTime);
+    const armingProgress =
+      this.armedAt > this.spawnTime
+        ? Math.max(0, Math.min(1, (currentTimeMs - this.spawnTime) / graceDuration))
+        : 1;
+    const isArmed = currentTimeMs >= this.armedAt;
+    const armScale = isArmed ? 1 : 0.72 + 0.28 * armingProgress;
 
-    // Halo externo
+    if (!isArmed) {
+      ctx.globalAlpha = 0.52 + 0.48 * armingProgress;
+    } else if (this.blockedUntilCleared) {
+      ctx.globalAlpha = 0.68;
+    }
+
+    const animatedRadius = baseRadius * armScale * (1.0 + Math.sin(this.pulsePhase) * 0.1);
+    const glowColor =
+      this.targetLimb === 'right'
+        ? 'rgba(249, 115, 22, 0.42)'
+        : this.targetLimb === 'left'
+          ? 'rgba(6, 182, 212, 0.42)'
+          : isGolden
+            ? 'rgba(250, 204, 21, 0.45)'
+            : 'rgba(56, 189, 248, 0.45)';
+
     ctx.beginPath();
     ctx.arc(cx, cy, animatedRadius * 1.6, 0, 2 * Math.PI);
     ctx.fillStyle = glowColor;
     ctx.fill();
 
-    // Anel de alcance pulsante
     ctx.beginPath();
     ctx.arc(cx, cy, animatedRadius * 1.15, 0, 2 * Math.PI);
-    ctx.strokeStyle = isGolden ? 'rgba(254, 240, 138, 0.7)' : 'rgba(186, 230, 253, 0.7)';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle =
+      this.wrongHitFlash > 0
+        ? `rgba(239, 68, 68, ${this.wrongHitFlash})`
+        : isGolden
+          ? 'rgba(254, 240, 138, 0.7)'
+          : 'rgba(186, 230, 253, 0.7)';
+    ctx.lineWidth = this.wrongHitFlash > 0 ? 4.5 : 2.5;
     ctx.stroke();
 
-    // Desenho da Estrela de 5 pontas
+    if (!isArmed || this.blockedUntilCleared) {
+      ctx.save();
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, animatedRadius * 1.38, 0, Math.PI * 2);
+      ctx.strokeStyle = this.blockedUntilCleared
+        ? 'rgba(251, 191, 36, 0.85)'
+        : 'rgba(226, 232, 240, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     this.drawStarPolygon(ctx, cx, cy, 5, animatedRadius, animatedRadius * 0.48);
     ctx.fillStyle = mainColor;
     ctx.shadowColor = mainColor;
@@ -176,11 +242,34 @@ export class Star {
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
 
-    // Centro brilhante
     ctx.beginPath();
     ctx.arc(cx, cy, animatedRadius * 0.22, 0, 2 * Math.PI);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
+
+    // Badge de lateralidade estrita (DIREITA / ESQUERDA)
+    if (this.targetLimb && this.targetLimb !== 'both') {
+      const isMirrored = LateralidadeService.getInstance().getCalibration().isMirrored;
+      ctx.save();
+      ctx.translate(cx, cy + animatedRadius + 14);
+      const badgeW = 68;
+      const badgeH = 18;
+      ctx.fillStyle = this.targetLimb === 'right' ? '#f97316' : '#06b6d4';
+      ctx.beginPath();
+      ctx.roundRect(-badgeW / 2, -badgeH / 2, badgeW, badgeH, 5);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      if (isMirrored) ctx.scale(-1, 1);
+      ctx.font = 'bold 10px Inter, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this.targetLimb === 'right' ? 'DIREITA' : 'ESQUERDA', 0, 0);
+      ctx.restore();
+    }
 
     ctx.restore();
   }

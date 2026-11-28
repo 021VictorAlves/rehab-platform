@@ -6,6 +6,7 @@ import {
   LimbAwareMovementRuleStrategy,
   TargetAndTimerCompletionStrategy,
 } from './strategies';
+import { normalizeGameSpecForSingleHandRule } from './rules/singleHandRule';
 import type { GameObserver, GameSpecification } from './types';
 
 /**
@@ -68,7 +69,36 @@ export class GameFactory {
       ? raw.targetType
       : (gameName.toLowerCase().includes('star') ? 'star' : 'orb');
 
-    const margin = typeof raw.margin === 'number' ? raw.margin : 0.04;
+    const margin = typeof raw.margin === 'number' ? raw.margin : 0.028;
+    const spawnGraceMs = typeof raw.spawnGraceMs === 'number' ? raw.spawnGraceMs : undefined;
+    const hitCooldownMs = typeof raw.hitCooldownMs === 'number' ? raw.hitCooldownMs : undefined;
+    const requiredHitFrames =
+      typeof raw.requiredHitFrames === 'number' ? raw.requiredHitFrames : undefined;
+    const posture = typeof raw.posture === 'string' ? raw.posture : undefined;
+    const bodySegment = typeof raw.bodySegment === 'string' ? raw.bodySegment : undefined;
+    const mechanic =
+      raw.mechanic === 'reach' ||
+      raw.mechanic === 'hold' ||
+      raw.mechanic === 'trace' ||
+      raw.mechanic === 'go_nogo'
+        ? raw.mechanic
+        : undefined;
+    const holdDurationMs =
+      typeof raw.holdDurationMs === 'number' && raw.holdDurationMs > 0
+        ? Math.round(raw.holdDurationMs)
+        : undefined;
+    const enableAdaptiveDifficulty =
+      typeof raw.enableAdaptiveDifficulty === 'boolean'
+        ? raw.enableAdaptiveDifficulty
+        : undefined;
+    const ballMotionMode =
+      raw.ballMotionMode === 'moving' || raw.ballMotionMode === 'static'
+        ? raw.ballMotionMode
+        : undefined;
+    const ballSpeed =
+      raw.ballSpeed === 'slow' || raw.ballSpeed === 'normal' || raw.ballSpeed === 'fast'
+        ? raw.ballSpeed
+        : undefined;
 
     const scenarioId = typeof raw.scenarioId === 'string' ? raw.scenarioId : undefined;
     const scenarioName = typeof raw.scenarioName === 'string' ? raw.scenarioName : undefined;
@@ -85,6 +115,16 @@ export class GameFactory {
       difficulty,
       targetType,
       margin,
+      spawnGraceMs,
+      hitCooldownMs,
+      requiredHitFrames,
+      posture,
+      bodySegment,
+      mechanic,
+      holdDurationMs,
+      enableAdaptiveDifficulty,
+      ballMotionMode,
+      ballSpeed,
       scenarioId,
       scenarioName,
       backgroundUrl,
@@ -103,7 +143,9 @@ export class GameFactory {
     spec: GameSpecification,
     additionalObservers: GameObserver[] = []
   ): GameRuntime {
-    // 1. Gera Objetivos e Regras baseadas na especificação
+    const normalizedSpec = normalizeGameSpecForSingleHandRule(spec);
+
+    // 1. Gera Objetivos e Regras baseadas na especificação normalizada
     const spawnStrategy = new AdaptiveQuadrantSpawnStrategy();
     const movementRule = new LimbAwareMovementRuleStrategy();
     const scoringStrategy = new ComboNeuroScoringStrategy();
@@ -111,7 +153,7 @@ export class GameFactory {
 
     // 2. Monta via Builder
     const builder = new GameBuilder()
-      .setSpecification(spec)
+      .setSpecification(normalizedSpec)
       .setTargetSpawnStrategy(spawnStrategy)
       .setMovementRuleStrategy(movementRule)
       .setScoringStrategy(scoringStrategy)

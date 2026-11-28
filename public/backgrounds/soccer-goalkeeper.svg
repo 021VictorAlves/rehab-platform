@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <!-- Céu noturno de estádio iluminado -->
+    <linearGradient id="gkSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#020617" />
+      <stop offset="35%" stop-color="#0f172a" />
+      <stop offset="68%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#064e3b" />
+    </linearGradient>
+
+    <!-- Refletores potentes -->
+    <radialGradient id="gkSpotL" cx="14%" cy="10%" r="55%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92" />
+      <stop offset="22%" stop-color="#bae6fd" stop-opacity="0.45" />
+      <stop offset="60%" stop-color="#38bdf8" stop-opacity="0.1" />
+      <stop offset="100%" stop-color="#020617" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="gkSpotR" cx="86%" cy="10%" r="55%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92" />
+      <stop offset="22%" stop-color="#bae6fd" stop-opacity="0.45" />
+      <stop offset="60%" stop-color="#38bdf8" stop-opacity="0.1" />
+      <stop offset="100%" stop-color="#020617" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Gramado vibrante da pequena área -->
+    <linearGradient id="gkTurf" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#15803d" />
+      <stop offset="45%" stop-color="#16a34a" />
+      <stop offset="100%" stop-color="#14532d" />
+    </linearGradient>
+
+    <!-- Padrão de rede realista de gol -->
+    <pattern id="goalNetPattern" width="44" height="44" patternUnits="userSpaceOnUse">
+      <path d="M 0 22 L 22 0 L 44 22 L 22 44 Z" fill="none" stroke="rgba(248, 250, 252, 0.34)" stroke-width="2" />
+      <path d="M 0 0 L 44 0 M 0 0 L 0 44" fill="none" stroke="rgba(226, 232, 240, 0.16)" stroke-width="1" />
+    </pattern>
+
+    <!-- Gradiente metálico branco das traves -->
+    <linearGradient id="postMetalV" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#cbd5e1" />
+      <stop offset="35%" stop-color="#ffffff" />
+      <stop offset="70%" stop-color="#f1f5f9" />
+      <stop offset="100%" stop-color="#94a3b8" />
+    </linearGradient>
+    <linearGradient id="postMetalH" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="50%" stop-color="#f8fafc" />
+      <stop offset="100%" stop-color="#94a3b8" />
+    </linearGradient>
+  </defs>
+
+  <!-- Céu + Refletores -->
+  <rect width="1920" height="1080" fill="url(#gkSky)" />
+  <rect width="1920" height="1080" fill="url(#gkSpotL)" />
+  <rect width="1920" height="1080" fill="url(#gkSpotR)" />
+
+  <!-- Torres dos Refletores -->
+  <rect x="210" y="60" width="90" height="36" rx="8" fill="#f8fafc" opacity="0.95" />
+  <rect x="1620" y="60" width="90" height="36" rx="8" fill="#f8fafc" opacity="0.95" />
+
+  <!-- Arquibancadas do Estádio ao Fundo -->
+  <path d="M0 320 Q 960 270 1920 320 L 1920 670 L 0 670 Z" fill="#0f172a" opacity="0.88" />
+  <path d="M0 430 Q 960 390 1920 430 L 1920 670 L 0 670 Z" fill="#1e293b" opacity="0.72" />
+  <!-- Placas de LED do Estádio -->
+  <rect x="0" y="620" width="1920" height="42" fill="#0284c7" opacity="0.7" />
+  <rect x="260" y="620" width="380" height="42" fill="#10b981" opacity="0.8" />
+  <rect x="820" y="620" width="300" height="42" fill="#f59e0b" opacity="0.8" />
+  <rect x="1320" y="620" width="340" height="42" fill="#10b981" opacity="0.8" />
+
+  <!-- Luzes / Torcida (Bokeh de Estádio) -->
+  <g opacity="0.65">
+    <circle cx="160" cy="390" r="5" fill="#facc15" />
+    <circle cx="290" cy="440" r="4" fill="#38bdf8" />
+    <circle cx="440" cy="370" r="6" fill="#ffffff" />
+    <circle cx="620" cy="420" r="4" fill="#f43f5e" />
+    <circle cx="790" cy="360" r="5" fill="#4ade80" />
+    <circle cx="960" cy="380" r="6" fill="#ffffff" />
+    <circle cx="1140" cy="365" r="5" fill="#facc15" />
+    <circle cx="1310" cy="430" r="4" fill="#38bdf8" />
+    <circle cx="1490" cy="375" r="6" fill="#ffffff" />
+    <circle cx="1680" cy="410" r="5" fill="#f43f5e" />
+    <circle cx="1810" cy="385" r="4" fill="#4ade80" />
+  </g>
+
+  <!-- Gramado em Perspectiva -->
+  <rect x="0" y="660" width="1920" height="420" fill="url(#gkTurf)" />
+  <rect x="0" y="730" width="1920" height="65" fill="#14532d" opacity="0.32" />
+  <rect x="0" y="860" width="1920" height="80" fill="#14532d" opacity="0.36" />
+
+  <!-- Linha de Gol Branca -->
+  <line x1="0" y1="810" x2="1920" y2="810" stroke="rgba(255,255,255,0.85)" stroke-width="10" />
+  <polygon points="170,810 1750,810 1920,1080 0,1080" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="7" />
+
+  <!-- REDE DO GOL (Atrás do Goleiro - Fundo Estilo Teams) -->
+  <rect x="230" y="150" width="1460" height="620" fill="rgba(248, 250, 252, 0.09)" />
+  <rect x="230" y="150" width="1460" height="620" fill="url(#goalNetPattern)" />
+  <polygon points="150,115 230,150 230,770 150,830" fill="url(#goalNetPattern)" stroke="rgba(255,255,255,0.45)" stroke-width="3" />
+  <polygon points="1770,115 1690,150 1690,770 1770,830" fill="url(#goalNetPattern)" stroke="rgba(255,255,255,0.45)" stroke-width="3" />
+  <polygon points="150,115 1770,115 1690,150 230,150" fill="url(#goalNetPattern)" stroke="rgba(255,255,255,0.4)" stroke-width="3" />
+
+  <!-- TRAVE PRINCIPAL EM PRIMEIRO PLANO (Moldura do Gol) -->
+  <rect x="135" y="100" width="32" height="740" rx="10" fill="url(#postMetalV)" stroke="#64748b" stroke-width="2" />
+  <rect x="1753" y="100" width="32" height="740" rx="10" fill="url(#postMetalV)" stroke="#64748b" stroke-width="2" />
+  <rect x="135" y="96" width="1650" height="32" rx="12" fill="url(#postMetalH)" stroke="#64748b" stroke-width="2" />
+
+  <!-- Sombra suave das traves no gramado -->
+  <ellipse cx="151" cy="842" rx="34" ry="10" fill="rgba(0,0,0,0.45)" />
+  <ellipse cx="1769" cy="842" rx="34" ry="10" fill="rgba(0,0,0,0.45)" />
+</svg>

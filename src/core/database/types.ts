@@ -1,4 +1,5 @@
 import type { GameSpecification } from '../games/engine/types';
+import type { SessionBiomechanicsSummary } from '../tracking/BiomechanicsSessionCollector';
 
 export interface ExerciseEntity {
   id: string;
@@ -21,6 +22,15 @@ export interface SessionEntity {
   durationSeconds: number;
   totalRepetitions: number;
   accuracyPercentage?: number;
+  score?: number;
+  targetsHit?: number;
+  leftLimbHits?: number;
+  rightLimbHits?: number;
+  averageReactionTimeMs?: number;
+  fastestHitMs?: number;
+  maxCombo?: number;
+  performanceGrade?: 'S' | 'A' | 'B' | 'C';
+  biomechanics?: SessionBiomechanicsSummary;
   notes?: string;
   patientId?: string;
   syncStatus?: 'SYNCED' | 'LOCAL';
