@@ -1,6 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Activity, Brain, Play, Sparkles, Layers, Sliders, Image as ImageIcon, HeartPulse, Users, Hand } from 'lucide-react';
+import {
+  Activity,
+  ArrowRight,
+  BarChart3,
+  ChevronDown,
+  ChevronRight,
+  Hand,
+  HeartPulse,
+  Layers,
+  Sliders,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import { AiPrescriptionModal } from '../components/ai';
 import { AiGameEngineModal, CriadorJogosModal, CatalogoJogosModal } from '../components/games';
 import { PatientManagerModal, PrivacyConsentBanner } from '../components/patients';
@@ -16,6 +28,7 @@ export function Home() {
   const [isCriadorModalOpen, setIsCriadorModalOpen] = useState<boolean>(false);
   const [isCatalogoModalOpen, setIsCatalogoModalOpen] = useState<boolean>(false);
   const [isPatientsModalOpen, setIsPatientsModalOpen] = useState<boolean>(false);
+  const [showMoreTools, setShowMoreTools] = useState<boolean>(false);
   const [activePatient, setActivePatient] = useState<PatientRecord | null>(() =>
     PatientProfileService.getInstance().getActivePatient()
   );
@@ -31,176 +44,263 @@ export function Home() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-gradient-to-br from-indigo-50 to-blue-100">
-      <div className="max-w-4xl w-full text-center space-y-6 bg-white p-8 sm:p-12 rounded-3xl shadow-xl">
-        {/* Barra de Privacidade LGPD */}
+    <div className="min-h-screen bg-[#f5f5f7] text-[#1d1d1f] flex flex-col">
+      {/* Barra superior minimalista */}
+      <header className="sticky top-0 z-30 bg-white/75 backdrop-blur-xl border-b border-black/[0.06]">
+        <div className="max-w-4xl mx-auto px-5 sm:px-8 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-[#0071e3] text-white flex items-center justify-center shadow-xs">
+              <Activity size={15} />
+            </div>
+            <span className="text-[15px] font-semibold tracking-[-0.015em] text-[#1d1d1f]">
+              Rehab
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setIsPatientsModalOpen(true)}
+              className="bg-black/[0.04] hover:bg-black/[0.07] rounded-full px-3 py-1.5 text-[13px] font-medium flex items-center gap-2 transition-colors max-w-[180px] sm:max-w-[240px]"
+            >
+              {activePatient ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span className="truncate">{activePatient.displayName}</span>
+                </>
+              ) : (
+                <>
+                  <Users size={14} className="text-[#6e6e73] shrink-0" />
+                  <span>Paciente</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/dashboard')}
+              className="text-[13px] font-medium text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-black/[0.04] px-3 py-1.5 rounded-full transition-colors flex items-center gap-1.5"
+            >
+              <BarChart3 size={14} />
+              <span>Evolução</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Área principal focada */}
+      <main className="flex-1 w-full max-w-3xl mx-auto px-5 sm:px-8 py-10 sm:py-16 flex flex-col justify-center space-y-8">
         <PrivacyConsentBanner />
 
-        {/* Seletor Rápido do Paciente Ativo */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 text-white px-4 py-3 rounded-2xl border border-slate-800 text-left">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shrink-0">
-              <Users size={18} />
-            </div>
-            <div className="min-w-0">
-              <span className="text-[11px] uppercase tracking-wider font-bold text-slate-400 block leading-none">
-                Paciente Ativo (Isolamento Local LGPD)
-              </span>
-              {activePatient ? (
-                <p className="text-sm font-bold text-white truncate mt-1">
-                  {activePatient.displayName}{' '}
-                  <span className="text-xs font-mono text-sky-300 font-semibold">
-                    ({activePatient.code}) • {activePatient.condition}
-                  </span>
+        <div className="text-center space-y-3">
+          <p className="text-xs font-medium text-[#6e6e73] tracking-wide">
+            Gameterapia Clínica • 100% Local
+          </p>
+          <h1 className="text-3xl sm:text-[42px] font-semibold tracking-[-0.03em] leading-[1.12] text-[#1d1d1f]">
+            Escolha como iniciar a sessão.
+          </h1>
+          <p className="text-[16px] sm:text-[17px] text-[#6e6e73] max-w-lg mx-auto leading-relaxed">
+            Exercícios motores guiados pela câmera do dispositivo, sem sensores adicionais.
+          </p>
+        </div>
+
+        {/* Dois caminhos principais */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
+          <button
+            type="button"
+            onClick={() => setIsCatalogoModalOpen(true)}
+            className="group bg-white rounded-[26px] p-6 sm:p-7 border border-black/[0.06] shadow-[0_2px_16px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_32px_rgba(0,0,0,0.08)] hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between min-h-[210px] text-left cursor-pointer"
+          >
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#0071e3]/10 text-[#0071e3] flex items-center justify-center">
+                  <HeartPulse size={22} />
+                </div>
+                <span className="text-[11px] font-medium text-[#6e6e73] bg-[#f5f5f7] px-2.5 py-1 rounded-full">
+                  {CATALOGO_JOGOS_TERAPEUTICOS.length} protocolos
+                </span>
+              </div>
+
+              <div>
+                <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-[#1d1d1f]">
+                  Jogos Corporais
+                </h2>
+                <p className="text-[14px] text-[#6e6e73] mt-1.5 leading-relaxed">
+                  Ombros, pernas, equilíbrio e postura com calibração automática.
                 </p>
-              ) : (
-                <p className="text-xs text-slate-300 mt-1">
-                  Modo livre sem vínculo — selecione ou cadastre um paciente para separar métricas e laudos.
-                </p>
-              )}
+              </div>
             </div>
-          </div>
+
+            <span className="text-[14px] font-medium text-[#0071e3] flex items-center gap-1 group-hover:gap-2 transition-all pt-5">
+              <span>Abrir catálogo</span>
+              <ArrowRight size={15} />
+            </span>
+          </button>
 
           <button
             type="button"
-            onClick={() => setIsPatientsModalOpen(true)}
-            className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0"
-          >
-            <Users size={14} />
-            <span>{activePatient ? 'Trocar / Gerenciar' : 'Gerenciar Pacientes'}</span>
-          </button>
-        </div>
-
-        <div className="flex justify-center space-x-4 text-blue-600 pt-2">
-          <Activity size={48} />
-          <Brain size={48} />
-        </div>
-        <h1 className="text-5xl font-extrabold text-slate-800 tracking-tight">
-          Plataforma de Jogos Terapêuticos com IA
-        </h1>
-        <p className="text-xl text-slate-600 leading-relaxed max-w-2xl mx-auto">
-          Recuperação motora inteligente com MediaPipe Pose a 60 FPS e motor dinâmico
-          capaz de construir minijogos sob medida através de especificações JSON.
-        </p>
-        
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mt-10 text-left">
-          <div className="bg-cyan-500/10 p-5 rounded-2xl border border-cyan-500/20">
-            <h3 className="font-bold text-base text-cyan-950 mb-1.5 flex items-center gap-1.5">
-              <ImageIcon className="w-4 h-4 text-cyan-600" />
-              <span>Estúdio de Gameterapia</span>
-            </h3>
-            <p className="text-slate-600 text-sm">Crie jogos com cenários do oceano, pomar, espaço ou imagens de domínio público.</p>
-          </div>
-          <div className="bg-amber-500/10 p-5 rounded-2xl border border-amber-500/20">
-            <h3 className="font-bold text-base text-amber-900 mb-1.5 flex items-center gap-1.5">
-              <span>⭐ Motor de Jogos IA</span>
-            </h3>
-            <p className="text-slate-600 text-sm">Geração de objetivos, alvos, regras biomecânicas e pontuação a partir de JSON.</p>
-          </div>
-          <div className="bg-blue-50 p-5 rounded-2xl border border-blue-100">
-            <h3 className="font-bold text-base text-blue-900 mb-1.5">Visão Computacional</h3>
-            <p className="text-slate-600 text-sm">IA MediaPipe rastreia 33 articulações a 60 FPS direto na webcam.</p>
-          </div>
-          <div className="bg-purple-50 p-5 rounded-2xl border border-purple-100">
-            <h3 className="font-bold text-base text-purple-900 mb-1.5 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-purple-600" />
-              <span>Prescrição Clínica IA</span>
-            </h3>
-            <p className="text-slate-600 text-sm">Geração de exercícios estruturados via JSON com base na condição clínica.</p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-center gap-3 mt-12">
-          {/* Botão de Destaque: Catálogo de Jogos Prontos */}
-          <button 
-            onClick={() => setIsCatalogoModalOpen(true)}
-            className="w-full sm:w-auto px-6 py-4 bg-gradient-to-r from-rose-600 via-pink-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white rounded-full font-bold text-base transition-all transform hover:scale-105 shadow-xl flex items-center justify-center space-x-2 shadow-rose-600/30 ring-2 ring-rose-400/40"
-          >
-            <HeartPulse size={20} className="text-amber-200" />
-            <span>Catálogo de Jogos ({CATALOGO_JOGOS_TERAPEUTICOS.length} Prontos)</span>
-          </button>
-
-          {/* Botão: Reabilitação Fina de Mãos & Dedos (21 landmarks estilo Leap Motion) */}
-          <button
             onClick={() => navigate('/hand-rehab')}
-            className="w-full sm:w-auto px-6 py-4 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white rounded-full font-bold text-base transition-all transform hover:scale-105 shadow-lg flex items-center justify-center space-x-2 shadow-teal-600/25"
+            className="group bg-white rounded-[26px] p-6 sm:p-7 border border-black/[0.06] shadow-[0_2px_16px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_32px_rgba(0,0,0,0.08)] hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between min-h-[210px] text-left cursor-pointer"
           >
-            <Hand size={20} className="text-teal-200" />
-            <span>Mãos &amp; Dedos (21 pts)</span>
-          </button>
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                  <Hand size={22} />
+                </div>
+                <span className="text-[11px] font-medium text-[#6e6e73] bg-[#f5f5f7] px-2.5 py-1 rounded-full">
+                  21 pontos
+                </span>
+              </div>
 
-          {/* Botão: Criador de Jogos / Estúdio de Gameterapia */}
-          <button 
-            onClick={() => setIsCriadorModalOpen(true)}
-            className="w-full sm:w-auto px-6 py-4 bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white rounded-full font-bold text-base transition-all transform hover:scale-105 shadow-lg flex items-center justify-center space-x-2 shadow-blue-600/25"
-          >
-            <Sliders size={20} className="text-cyan-300" />
-            <span>Criar Novo Jogo</span>
-          </button>
+              <div>
+                <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-[#1d1d1f]">
+                  Mãos e Dedos
+                </h2>
+                <p className="text-[14px] text-[#6e6e73] mt-1.5 leading-relaxed">
+                  Pinça, abertura palmar, oposição dos dedos e piano interativo.
+                </p>
+              </div>
+            </div>
 
-          {/* Botão: Motor de Jogos IA (JSON) */}
-          <button 
-            onClick={() => setIsAiGameModalOpen(true)}
-            className="w-full sm:w-auto px-6 py-4 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 rounded-full font-bold text-base transition-all transform hover:scale-105 shadow-lg flex items-center justify-center space-x-2 shadow-amber-500/25"
-          >
-            <Layers size={20} />
-            <span>Motor de Jogos IA (JSON)</span>
-          </button>
-
-          <button 
-            onClick={() => navigate('/game')}
-            className="w-full sm:w-auto px-6 py-4 bg-slate-900 hover:bg-slate-800 text-white rounded-full font-bold text-base transition-all transform hover:scale-105 shadow-lg flex items-center justify-center space-x-2"
-          >
-            <Play size={20} />
-            <span>Iniciar Reach Stars</span>
-          </button>
-
-          <button 
-            onClick={() => setIsAiModalOpen(true)}
-            className="w-full sm:w-auto px-6 py-4 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-full font-bold text-base transition-all transform hover:scale-105 shadow-lg flex items-center justify-center space-x-2 shadow-purple-600/20"
-          >
-            <Sparkles size={20} className="text-amber-300" />
-            <span>Prescrever com IA</span>
-          </button>
-
-          <button 
-            onClick={() => navigate('/dashboard')}
-            className="w-full sm:w-auto px-6 py-4 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-200 rounded-full font-bold text-base transition-all transform hover:scale-105 shadow-md flex items-center justify-center space-x-2"
-          >
-            <Activity size={20} className="text-blue-600" />
-            <span>Dashboard</span>
+            <span className="text-[14px] font-medium text-emerald-600 flex items-center gap-1 group-hover:gap-2 transition-all pt-5">
+              <span>Iniciar módulo</span>
+              <ArrowRight size={15} />
+            </span>
           </button>
         </div>
-      </div>
 
-      {/* Modal de Prescrição com IA */}
+        {/* Barra discreta de utilidades essenciais e revelação progressiva */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsCriadorModalOpen(true)}
+              className="px-4 py-2 rounded-full bg-white hover:bg-white/90 border border-black/[0.06] text-[13px] font-medium text-[#1d1d1f] shadow-[0_1px_6px_rgba(0,0,0,0.03)] transition-colors flex items-center gap-1.5"
+            >
+              <Sliders size={14} className="text-[#0071e3]" />
+              <span>Criar jogo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/dashboard')}
+              className="px-4 py-2 rounded-full bg-white hover:bg-white/90 border border-black/[0.06] text-[13px] font-medium text-[#1d1d1f] shadow-[0_1px_6px_rgba(0,0,0,0.03)] transition-colors flex items-center gap-1.5"
+            >
+              <BarChart3 size={14} className="text-[#0071e3]" />
+              <span>Evolução e laudos</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowMoreTools((prev) => !prev)}
+              aria-expanded={showMoreTools}
+              className="px-4 py-2 rounded-full bg-black/[0.04] hover:bg-black/[0.07] text-[13px] font-medium text-[#6e6e73] hover:text-[#1d1d1f] transition-colors flex items-center gap-1.5"
+            >
+              <span>Mais opções</span>
+              <ChevronDown
+                size={14}
+                className={`transition-transform duration-200 ${showMoreTools ? 'rotate-180' : ''}`}
+              />
+            </button>
+          </div>
+
+          {showMoreTools && (
+            <div className="max-w-lg mx-auto w-full bg-white rounded-2xl border border-black/[0.06] shadow-[0_4px_20px_rgba(0,0,0,0.05)] divide-y divide-black/[0.05] overflow-hidden animate-fadeIn">
+              <button
+                type="button"
+                onClick={() => navigate('/game')}
+                className="w-full px-4 py-3.5 hover:bg-[#f5f5f7]/70 transition-colors flex items-center justify-between gap-3 text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-[#f5f5f7] text-[#1d1d1f] flex items-center justify-center shrink-0">
+                    <Activity size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-medium text-[#1d1d1f]">
+                      Modo Clássico (Reach Stars)
+                    </p>
+                    <p className="text-[12px] text-[#6e6e73] truncate">
+                      Partida rápida de alcance com estrelas.
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={16} className="text-[#86868b] shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsAiModalOpen(true)}
+                className="w-full px-4 py-3.5 hover:bg-[#f5f5f7]/70 transition-colors flex items-center justify-between gap-3 text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-purple-500/10 text-purple-600 flex items-center justify-center shrink-0">
+                    <Sparkles size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-medium text-[#1d1d1f]">
+                      Prescrição com IA
+                    </p>
+                    <p className="text-[12px] text-[#6e6e73] truncate">
+                      Gerar plano de exercícios estruturado.
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={16} className="text-[#86868b] shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsAiGameModalOpen(true)}
+                className="w-full px-4 py-3.5 hover:bg-[#f5f5f7]/70 transition-colors flex items-center justify-between gap-3 text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
+                    <Layers size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-medium text-[#1d1d1f]">
+                      Editor JSON Avançado
+                    </p>
+                    <p className="text-[12px] text-[#6e6e73] truncate">
+                      Carregar ou editar especificações personalizadas.
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={16} className="text-[#86868b] shrink-0" />
+              </button>
+            </div>
+          )}
+        </div>
+      </main>
+
+      <footer className="py-5 text-center text-[12px] text-[#86868b]">
+        RehabPlatform • Execução local no navegador
+      </footer>
+
+      {/* Modais preservados */}
       <AiPrescriptionModal
         isOpen={isAiModalOpen}
         onClose={() => setIsAiModalOpen(false)}
       />
 
-      {/* Modal do Motor de Jogos Dinâmicos por IA (JSON) */}
       <AiGameEngineModal
         isOpen={isAiGameModalOpen}
         onClose={() => setIsAiGameModalOpen(false)}
         onLaunchGame={handleLaunchDynamicGame}
       />
 
-      {/* Modal do Estúdio de Gameterapia e Cenários de Domínio Público */}
       <CriadorJogosModal
         isOpen={isCriadorModalOpen}
         onClose={() => setIsCriadorModalOpen(false)}
         onLaunchGame={handleLaunchDynamicGame}
       />
 
-      {/* Modal do Catálogo Clínico com 11 Jogos Prontos */}
       <CatalogoJogosModal
         isOpen={isCatalogoModalOpen}
         onClose={() => setIsCatalogoModalOpen(false)}
         onLaunchGame={handleLaunchDynamicGame}
       />
 
-      {/* Modal de Perfis de Pacientes (LGPD) */}
       <PatientManagerModal
         isOpen={isPatientsModalOpen}
         onClose={() => setIsPatientsModalOpen(false)}

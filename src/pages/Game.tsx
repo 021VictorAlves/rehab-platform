@@ -1030,6 +1030,12 @@ export function Game() {
           resumo={resumoConclusao}
           onRepetirJogo={reiniciarPartida}
           onIrParaDashboard={() => navigate('/dashboard')}
+          onTrocarJogo={() => {
+            setResumoConclusao(null);
+            setCatalogoAberto(true);
+          }}
+          onVoltarInicio={() => navigate('/')}
+          onFechar={() => setResumoConclusao(null)}
         />
       )}
 

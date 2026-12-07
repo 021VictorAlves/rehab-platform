@@ -674,4 +674,17 @@ describe('Plataforma de Jogos Terapêuticos Gerados por IA', () => {
     expect(onTrunkCompensation).toHaveBeenCalledTimes(1);
     expect(onTrunkCompensation.mock.calls[0][0]).toBeGreaterThan(14);
   });
+
+  it('RESUMO SEM ACERTOS: encerrar sessão com zero toques retorna accuracy=0 e grau C', () => {
+    const runtime = GameFactory.createReachStars(5, 60, ['right_arm_up']);
+    const t0 = 50000;
+    runtime.start(t0);
+    const summary = runtime.stop(t0 + 4000);
+
+    expect(summary.completedGoal).toBe(false);
+    expect(summary.metrics.targetsHit).toBe(0);
+    expect(summary.metrics.totalAttempts).toBe(0);
+    expect(summary.metrics.accuracyPercentage).toBe(0);
+    expect(summary.performanceGrade).toBe('C');
+  });
 });

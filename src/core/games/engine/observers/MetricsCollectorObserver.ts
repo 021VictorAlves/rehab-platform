@@ -149,7 +149,7 @@ export class MetricsCollectorObserver implements GameObserver {
     const remainingSeconds = Math.max(0, this.durationSeconds - elapsedSeconds);
     const accuracy = this.totalAttempts > 0
       ? Math.min(100, Math.round((this.targetsHit / this.totalAttempts) * 100))
-      : 100;
+      : 0;
 
     const avgReactionTime = this.reactionTimesMs.length > 0
       ? Math.round(this.reactionTimesMs.reduce((a, b) => a + b, 0) / this.reactionTimesMs.length)
@@ -184,12 +184,14 @@ export class MetricsCollectorObserver implements GameObserver {
     const completedGoal = metrics.targetsHit >= spec.targets;
 
     let performanceGrade: 'S' | 'A' | 'B' | 'C' = 'C';
-    if (metrics.accuracyPercentage >= 90 && completedGoal && metrics.averageReactionTimeMs <= 2000) {
-      performanceGrade = 'S';
-    } else if (metrics.accuracyPercentage >= 80 && completedGoal) {
-      performanceGrade = 'A';
-    } else if (metrics.accuracyPercentage >= 65 || completedGoal) {
-      performanceGrade = 'B';
+    if (metrics.targetsHit > 0) {
+      if (metrics.accuracyPercentage >= 90 && completedGoal && metrics.averageReactionTimeMs <= 2000) {
+        performanceGrade = 'S';
+      } else if (metrics.accuracyPercentage >= 80 && completedGoal) {
+        performanceGrade = 'A';
+      } else if (metrics.accuracyPercentage >= 65 || completedGoal) {
+        performanceGrade = 'B';
+      }
     }
 
     return {
