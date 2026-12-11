@@ -15,9 +15,15 @@ coverage
 
 # Variáveis de Ambiente
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 *.local
+
+# Certificados locais, travas temporárias e documentos do TCC
+*.pem
+*.key
+.~lock.*
+docs/
 
 # Arquivos de IDE e Sistema Operacional
 .vscode/*

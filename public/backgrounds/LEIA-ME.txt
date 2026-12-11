@@ -15,7 +15,7 @@ COMO ADICIONAR NOVOS CENÁRIOS:
    - Wikimedia Commons (https://commons.wikimedia.org) - Domínio público global
 
 2. Salve o arquivo de imagem (.jpg, .png, .webp ou .svg) diretamente dentro desta pasta:
-   C:\Users\alves\.gemini\antigravity-ide\scratch\rehab-platform\public\backgrounds\
+   public/backgrounds/
 
    Exemplo de nome:
    praia-calma.jpg
