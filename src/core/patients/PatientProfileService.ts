@@ -1,7 +1,10 @@
+export type PatientSex = 'male' | 'female' | 'unspecified';
+
 export interface PatientRecord {
   id: string;
   code: string;
   displayName: string;
+  sex?: PatientSex;
   condition: string;
   affectedLimb: string;
   createdAt: number;
@@ -11,6 +14,7 @@ export interface PatientRecord {
 export interface CreatePatientInput {
   displayName: string;
   code?: string;
+  sex?: PatientSex;
   condition: string;
   affectedLimb: string;
   notes?: string;
@@ -151,6 +155,7 @@ export class PatientProfileService {
         input.code?.trim() ||
         `PAC-${String(Math.floor(1000 + Math.random() * 9000))}`,
       displayName: cleanName,
+      sex: input.sex ?? 'unspecified',
       condition: input.condition.trim() || 'Reabilitação Neurofuncional',
       affectedLimb: input.affectedLimb.trim() || 'Bilateral',
       createdAt: Date.now(),
@@ -182,6 +187,7 @@ export class PatientProfileService {
       ...patch,
       displayName: patch.displayName?.trim() || list[idx].displayName,
       code: patch.code?.trim() || list[idx].code,
+      sex: patch.sex ?? list[idx].sex ?? 'unspecified',
       condition: patch.condition?.trim() || list[idx].condition,
       affectedLimb: patch.affectedLimb?.trim() || list[idx].affectedLimb,
     };

@@ -132,6 +132,8 @@ describe('Plataforma de Jogos Terapêuticos Gerados por IA', () => {
     // Primeiro acerto (após carência de 450ms + 2 frames consecutivos)
     let target = runtime.getActiveTargets()[0];
     let landmarks = createMockPoseLandmarks({
+      15: { x: 0.92, y: 0.92, visibility: 0.95 },
+      19: { x: 0.92, y: 0.92, visibility: 0.95 },
       16: { x: target.x, y: target.y, visibility: 0.95 },
       20: { x: target.x, y: target.y, visibility: 0.95 },
     });
@@ -147,6 +149,8 @@ describe('Plataforma de Jogos Terapêuticos Gerados por IA', () => {
     // Segundo acerto dentro da janela de combo após cooldown e carência de armamento
     target = runtime.getActiveTargets()[0];
     landmarks = createMockPoseLandmarks({
+      15: { x: 0.92, y: 0.92, visibility: 0.95 },
+      19: { x: 0.92, y: 0.92, visibility: 0.95 },
       16: { x: target.x, y: target.y, visibility: 0.95 },
       20: { x: target.x, y: target.y, visibility: 0.95 },
     });
@@ -174,6 +178,8 @@ describe('Plataforma de Jogos Terapêuticos Gerados por IA', () => {
     // Acerto 1
     let target = runtime.getActiveTargets()[0];
     let landmarks = createMockPoseLandmarks({
+      15: { x: 0.92, y: 0.92, visibility: 0.95 },
+      19: { x: 0.92, y: 0.92, visibility: 0.95 },
       16: { x: target.x, y: target.y, visibility: 0.95 },
       20: { x: target.x, y: target.y, visibility: 0.95 },
     });
@@ -183,6 +189,8 @@ describe('Plataforma de Jogos Terapêuticos Gerados por IA', () => {
     // Acerto 2 (Atinge a meta de 2)
     target = runtime.getActiveTargets()[0];
     landmarks = createMockPoseLandmarks({
+      15: { x: 0.92, y: 0.92, visibility: 0.95 },
+      19: { x: 0.92, y: 0.92, visibility: 0.95 },
       16: { x: target.x, y: target.y, visibility: 0.95 },
       20: { x: target.x, y: target.y, visibility: 0.95 },
     });
@@ -197,53 +205,60 @@ describe('Plataforma de Jogos Terapêuticos Gerados por IA', () => {
   });
 
   it('ANTI-BURST: respeita carência de 450ms, confirmação de 2 frames consecutivos e cooldown pós-acerto', () => {
-    const runtime = GameFactory.createReachStars(5, 60, ['right_arm_up']);
-    const t0 = 10000;
-    runtime.start(t0);
+    const seq = [0.15, 0.25, 0.85, 0.75, 0.2, 0.8];
+    let seqIdx = 0;
+    const randomSpy = vi.spyOn(Math, 'random').mockImplementation(() => seq[seqIdx++ % seq.length]);
+    try {
+      const runtime = GameFactory.createReachStars(5, 60, ['right_arm_up']);
+      const t0 = 10000;
+      runtime.start(t0);
 
-    const target1 = runtime.getActiveTargets()[0];
-    const hitRight1 = createMockPoseLandmarks({
-      16: { x: target1.x, y: target1.y, visibility: 0.95 },
-      20: { x: target1.x, y: target1.y, visibility: 0.95 },
-      15: { x: 0.85, y: 0.85, visibility: 0.95 },
-    });
+      const target1 = runtime.getActiveTargets()[0];
+      const hitRight1 = createMockPoseLandmarks({
+        16: { x: target1.x, y: target1.y, visibility: 0.95 },
+        20: { x: target1.x, y: target1.y, visibility: 0.95 },
+        15: { x: 0.85, y: 0.85, visibility: 0.95 },
+      });
 
-    // Durante carência (< 450ms), não pontua
-    runtime.update(hitRight1, t0 + 200);
-    runtime.update(hitRight1, t0 + 400);
-    expect(runtime.getMetrics().targetsHit).toBe(0);
+      // Durante carência (< 450ms), não pontua
+      runtime.update(hitRight1, t0 + 200);
+      runtime.update(hitRight1, t0 + 400);
+      expect(runtime.getMetrics().targetsHit).toBe(0);
 
-    // Após armamento, 1 frame dentro não pontua; saída reseta contador
-    runtime.update(hitRight1, t0 + 460);
-    expect(runtime.getMetrics().targetsHit).toBe(0);
-    const farAway = createMockPoseLandmarks({
-      16: { x: 0.1, y: 0.9, visibility: 0.95 },
-      15: { x: 0.9, y: 0.9, visibility: 0.95 },
-    });
-    runtime.update(farAway, t0 + 480);
+      // Após armamento, 1 frame dentro não pontua; saída reseta contador
+      runtime.update(hitRight1, t0 + 460);
+      expect(runtime.getMetrics().targetsHit).toBe(0);
+      const farAway = createMockPoseLandmarks({
+        16: { x: 0.1, y: 0.9, visibility: 0.95 },
+        15: { x: 0.9, y: 0.9, visibility: 0.95 },
+      });
+      runtime.update(farAway, t0 + 480);
 
-    // Precisa de 2 frames consecutivos após reentrada
-    runtime.update(hitRight1, t0 + 500);
-    expect(runtime.getMetrics().targetsHit).toBe(0);
-    runtime.update(hitRight1, t0 + 520);
-    expect(runtime.getMetrics().targetsHit).toBe(1);
+      // Precisa de 2 frames consecutivos após reentrada
+      runtime.update(hitRight1, t0 + 500);
+      expect(runtime.getMetrics().targetsHit).toBe(0);
+      runtime.update(hitRight1, t0 + 520);
+      expect(runtime.getMetrics().targetsHit).toBe(1);
 
-    // Novo alvo gerado deve manter distância segura do ponto anterior e respeitar cooldown de 450ms
-    const target2 = runtime.getActiveTargets()[0];
-    expect(Math.hypot(target2.x - target1.x, target2.y - target1.y)).toBeGreaterThanOrEqual(0.19);
-    const hitRight2 = createMockPoseLandmarks({
-      16: { x: target2.x, y: target2.y, visibility: 0.95 },
-      20: { x: target2.x, y: target2.y, visibility: 0.95 },
-      15: { x: 0.85, y: 0.85, visibility: 0.95 },
-    });
-    runtime.update(hitRight2, t0 + 700);
-    runtime.update(hitRight2, t0 + 720);
-    expect(runtime.getMetrics().targetsHit).toBe(1);
+      // Novo alvo gerado deve manter distância segura do ponto anterior e respeitar cooldown de 450ms
+      const target2 = runtime.getActiveTargets()[0];
+      expect(Math.hypot(target2.x - target1.x, target2.y - target1.y)).toBeGreaterThanOrEqual(0.19);
+      const hitRight2 = createMockPoseLandmarks({
+        16: { x: target2.x, y: target2.y, visibility: 0.95 },
+        20: { x: target2.x, y: target2.y, visibility: 0.95 },
+        15: { x: 0.85, y: 0.85, visibility: 0.95 },
+      });
+      runtime.update(hitRight2, t0 + 700);
+      runtime.update(hitRight2, t0 + 720);
+      expect(runtime.getMetrics().targetsHit).toBe(1);
 
-    // Somente após cooldown + carência (t0 + 520 + 450 = t0 + 970) aceita 2 frames válidos
-    runtime.update(hitRight2, t0 + 1000);
-    runtime.update(hitRight2, t0 + 1020);
-    expect(runtime.getMetrics().targetsHit).toBe(2);
+      // Somente após cooldown + carência (t0 + 520 + 450 = t0 + 970) aceita 2 frames válidos
+      runtime.update(hitRight2, t0 + 1000);
+      runtime.update(hitRight2, t0 + 1020);
+      expect(runtime.getMetrics().targetsHit).toBe(2);
+    } finally {
+      randomSpy.mockRestore();
+    }
   });
 
   it('ANTI-CAMPING & MÃO ERRADA: alvo nascido sob a mão parada exige afastamento e bloqueia ambas as mãos juntas', () => {

@@ -112,6 +112,24 @@ export const ModalConclusaoJogo: React.FC<ModalConclusaoJogoProps> = React.memo(
       ? `Tronco estável: ${Math.max(0, 100 - Math.round(bio.trunkCompensationRate))}%`
       : null;
 
+    const scoreDeltaPrev = reportData.longitudinal?.scoreDeltaFromPrevious ?? null;
+    const scoreDeltaLabel =
+      scoreDeltaPrev !== null
+        ? `${scoreDeltaPrev >= 0 ? '+' : ''}${scoreDeltaPrev} pts vs partida anterior`
+        : null;
+    const paceBadgeLabel =
+      reportData.normativeBenchmark && resumo.metrics.targetsHit > 0
+        ? `Ritmo: ${reportData.normativeBenchmark.bandLabel}`
+        : null;
+    const hasHighlightChips = Boolean(
+      amplitudeLabel ||
+        trunkStabilityLabel ||
+        resumo.metrics.maxCombo > 1 ||
+        resumo.spec.mechanic === 'go_nogo' ||
+        scoreDeltaLabel ||
+        paceBadgeLabel
+    );
+
     const gradeTone = semAcertos
       ? 'bg-black/[0.05] text-[#6e6e73]'
       : resumo.performanceGrade === 'S'
@@ -232,11 +250,7 @@ export const ModalConclusaoJogo: React.FC<ModalConclusaoJogoProps> = React.memo(
                 Nenhum alvo foi concluído nesta tentativa. Você pode repetir ou ajustar a calibração.
               </div>
             ) : (
-              (bilateralTotal > 0 ||
-                amplitudeLabel ||
-                trunkStabilityLabel ||
-                resumo.metrics.maxCombo > 1 ||
-                resumo.spec.mechanic === 'go_nogo') && (
+              (bilateralTotal > 0 || hasHighlightChips) && (
                 <div className="bg-[#f5f5f7] rounded-2xl p-4 space-y-3">
                   {bilateralTotal > 0 && (
                     <div className="space-y-1.5">
@@ -251,11 +265,18 @@ export const ModalConclusaoJogo: React.FC<ModalConclusaoJogoProps> = React.memo(
                     </div>
                   )}
 
-                  {(amplitudeLabel ||
-                    trunkStabilityLabel ||
-                    resumo.metrics.maxCombo > 1 ||
-                    resumo.spec.mechanic === 'go_nogo') && (
+                  {hasHighlightChips && (
                     <div className="flex flex-wrap gap-2">
+                      {scoreDeltaLabel && (
+                        <span className="text-[12px] font-medium text-[#0071e3] bg-white px-2.5 py-1 rounded-full border border-black/[0.06] tabular-nums">
+                          {scoreDeltaLabel}
+                        </span>
+                      )}
+                      {paceBadgeLabel && (
+                        <span className="text-[12px] font-medium text-[#424245] bg-white px-2.5 py-1 rounded-full border border-black/[0.06]">
+                          {paceBadgeLabel}
+                        </span>
+                      )}
                       {amplitudeLabel && (
                         <span className="text-[12px] font-medium text-[#424245] bg-white px-2.5 py-1 rounded-full border border-black/[0.06] tabular-nums">
                           {amplitudeLabel}

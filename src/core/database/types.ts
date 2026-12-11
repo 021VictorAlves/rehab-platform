@@ -24,6 +24,8 @@ export interface SessionEntity {
   accuracyPercentage?: number;
   score?: number;
   targetsHit?: number;
+  totalTargets?: number;
+  completedGoal?: boolean;
   leftLimbHits?: number;
   rightLimbHits?: number;
   averageReactionTimeMs?: number;

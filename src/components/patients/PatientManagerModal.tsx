@@ -9,7 +9,7 @@ import {
   UserX,
 } from 'lucide-react';
 import { PatientProfileService } from '../../core/patients';
-import type { PatientRecord } from '../../core/patients';
+import type { PatientRecord, PatientSex } from '../../core/patients';
 import { DashboardService } from '../../core/tracking';
 import { useAccessibleModal } from '../common/useAccessibleModal';
 
@@ -34,6 +34,7 @@ export const PatientManagerModal: React.FC<PatientManagerModalProps> = ({
 
   const [displayName, setDisplayName] = useState('');
   const [code, setCode] = useState('');
+  const [sex, setSex] = useState<PatientSex>('unspecified');
   const [condition, setCondition] = useState('AVC - Acidente Vascular Cerebral');
   const [affectedLimb, setAffectedLimb] = useState('Hemicorpo Direito');
   const [formError, setFormError] = useState<string | null>(null);
@@ -62,11 +63,13 @@ export const PatientManagerModal: React.FC<PatientManagerModalProps> = ({
       patientService.createPatient({
         displayName,
         code: code.trim() || undefined,
+        sex,
         condition,
         affectedLimb,
       });
       setDisplayName('');
       setCode('');
+      setSex('unspecified');
       refreshState();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Falha ao cadastrar paciente.');
@@ -195,6 +198,21 @@ export const PatientManagerModal: React.FC<PatientManagerModalProps> = ({
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
               />
             </div>
+
+            <div className="sm:col-span-2">
+              <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                Sexo Biológico (Ref. Normativa)
+              </label>
+              <select
+                value={sex}
+                onChange={(e) => setSex(e.target.value as PatientSex)}
+                className="w-full sm:w-1/2 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+              >
+                <option value="unspecified">Não informado</option>
+                <option value="male">Masculino</option>
+                <option value="female">Feminino</option>
+              </select>
+            </div>
           </div>
 
           {formError && (
@@ -257,6 +275,11 @@ export const PatientManagerModal: React.FC<PatientManagerModalProps> = ({
                           <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 border border-slate-700 shrink-0">
                             {patient.code}
                           </span>
+                          {(patient.sex === 'male' || patient.sex === 'female') && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-800/80 text-slate-300 border border-slate-700 shrink-0">
+                              {patient.sex === 'male' ? 'Masc.' : 'Fem.'}
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-slate-300 mt-0.5 truncate">{patient.condition}</p>
                         <p className="text-[11px] text-slate-400 truncate">

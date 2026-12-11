@@ -2,9 +2,11 @@ import type { jsPDF as JsPdfType } from 'jspdf';
 import type { ClinicalReportData } from './types';
 import type { GameCompletionSummary } from '../games/engine';
 import type { GameMetrics } from '../games/reach-stars';
-import type { DashboardSummaryData } from '../tracking/DashboardService';
+import { DashboardService, type DashboardSummaryData } from '../tracking/DashboardService';
 import type { ReachHeatmapGrid, SessionBiomechanicsSummary } from '../tracking/BiomechanicsSessionCollector';
 import { PatientProfileService } from '../patients/PatientProfileService';
+import { computeNormativeTimeComparison } from './ClinicalBenchmarkService';
+import { buildLongitudinalProgress } from './LongitudinalProgressService';
 
 export interface TherapistProfile {
   therapistName: string;
@@ -144,9 +146,46 @@ export class PdfReportService {
         ? bio.peakShoulderElevationDeg
         : Math.round(85 + (hitRate / 100) * 45);
 
-    const isAvc = (patientOverrides?.condition || 'AVC').toUpperCase().includes('AVC');
-
     const activePatient = PatientProfileService.getInstance().getActivePatient();
+    const patientSex = patientOverrides?.patientSex ?? activePatient?.sex ?? 'unspecified';
+    const resolvedCondition =
+      patientOverrides?.condition ||
+      activePatient?.condition ||
+      (summary.spec.game.includes('AVC') ? 'AVC - Acidente Vascular Cerebral' : 'Doença de Parkinson');
+    const isAvc = resolvedCondition.toUpperCase().includes('AVC');
+
+    const storedSessions = DashboardService.getInstance().getSessions(activePatient?.id);
+    const longitudinal =
+      patientOverrides?.longitudinal ??
+      buildLongitudinalProgress(storedSessions, {
+        patientId: activePatient?.id,
+        completedAt: Date.parse(summary.completedAt) || Date.now(),
+        score: m.score,
+        durationSeconds: Math.round(m.elapsedSeconds),
+        accuracy: Math.round(m.accuracyPercentage),
+        movementsCount: Math.max(1, m.targetsHit),
+        starsCollected: m.targetsHit,
+        totalTargets: summary.spec.targets,
+        completedGoal: summary.completedGoal,
+        movementName: summary.spec.game,
+        grade: summary.performanceGrade,
+      });
+
+    const normativeBenchmark =
+      patientOverrides?.normativeBenchmark ??
+      computeNormativeTimeComparison({
+        gameName: summary.spec.game,
+        totalTargets: summary.spec.targets,
+        targetsHit: m.targetsHit,
+        actualDurationSec: Math.round(m.elapsedSeconds),
+        patientSex,
+        patientCondition: resolvedCondition,
+        bodySegment: summary.spec.bodySegment,
+        mechanic: summary.spec.mechanic,
+        holdDurationMs: summary.spec.holdDurationMs,
+        difficulty: summary.spec.difficulty,
+        ballMotionMode: summary.spec.ballMotionMode,
+      });
 
     return {
       patientName:
@@ -157,10 +196,8 @@ export class PdfReportService {
         patientOverrides?.patientId ||
         activePatient?.code ||
         `PAC-${Math.floor(10000 + Math.random() * 90000)}`,
-      condition:
-        patientOverrides?.condition ||
-        activePatient?.condition ||
-        (summary.spec.game.includes('AVC') ? 'AVC - Acidente Vascular Cerebral' : 'Doença de Parkinson'),
+      patientSex,
+      condition: resolvedCondition,
       affectedLimb:
         patientOverrides?.affectedLimb ||
         activePatient?.affectedLimb ||
@@ -174,6 +211,11 @@ export class PdfReportService {
       gameName: summary.spec.game,
       scenarioName: summary.spec.scenarioName || 'Ambiente Terapêutico Biofeedback',
       protocolDescription: summary.spec.description || 'Treino sensoriomotor com rastreamento computacional MediaPipe a 60 FPS.',
+      gameBodySegment: summary.spec.bodySegment,
+      gameMechanic: summary.spec.mechanic,
+      gameDifficulty: summary.spec.difficulty,
+      holdDurationMs: summary.spec.holdDurationMs,
+      ballMotionMode: summary.spec.ballMotionMode,
       durationSeconds: Math.round(m.elapsedSeconds),
       totalScore: m.score,
       performanceGrade: summary.performanceGrade,
@@ -203,6 +245,9 @@ export class PdfReportService {
       peakAngularVelocityDegPerSec: hasRealBio ? bio?.peakAngularVelocityDegPerSec : undefined,
       peakKneeFlexionDeg: hasRealBio ? bio?.peakKneeFlexionDeg : undefined,
       reachHeatmap: hasRealBio ? bio?.reachHeatmap : undefined,
+
+      longitudinal,
+      normativeBenchmark,
 
       clinicalObservations: isAvc
         ? hasRealBio && bio
@@ -275,6 +320,41 @@ export class PdfReportService {
             : 'C';
 
     const activePatient = PatientProfileService.getInstance().getActivePatient();
+    const patientSex = patientOverrides?.patientSex ?? activePatient?.sex ?? 'unspecified';
+    const resolvedCondition =
+      patientOverrides?.condition ||
+      activePatient?.condition ||
+      'Reabilitação Neurofuncional / AVC & Parkinson';
+    const totalTargetsValue = metrics.totalAttempts || metrics.starsCollected;
+
+    const storedSessions = DashboardService.getInstance().getSessions(activePatient?.id);
+    const longitudinal =
+      patientOverrides?.longitudinal ??
+      buildLongitudinalProgress(storedSessions, {
+        patientId: activePatient?.id,
+        completedAt: Date.now(),
+        score: metrics.score,
+        durationSeconds: Math.round(metrics.elapsedSeconds),
+        accuracy: Math.round(metrics.accuracyPercentage),
+        movementsCount: Math.max(1, metrics.starsCollected),
+        starsCollected: metrics.starsCollected,
+        totalTargets: totalTargetsValue,
+        movementName: gameName,
+        grade,
+      });
+
+    const normativeBenchmark =
+      patientOverrides?.normativeBenchmark ??
+      computeNormativeTimeComparison({
+        gameName,
+        totalTargets: totalTargetsValue || 1,
+        targetsHit: metrics.starsCollected,
+        actualDurationSec: Math.round(metrics.elapsedSeconds),
+        patientSex,
+        patientCondition: resolvedCondition,
+        bodySegment: 'upper_limbs',
+        mechanic: 'reach',
+      });
 
     return {
       patientName:
@@ -285,10 +365,8 @@ export class PdfReportService {
         patientOverrides?.patientId ||
         activePatient?.code ||
         `PAC-${Math.floor(10000 + Math.random() * 90000)}`,
-      condition:
-        patientOverrides?.condition ||
-        activePatient?.condition ||
-        'Reabilitação Neurofuncional / AVC & Parkinson',
+      patientSex,
+      condition: resolvedCondition,
       affectedLimb:
         patientOverrides?.affectedLimb ||
         activePatient?.affectedLimb ||
@@ -302,11 +380,13 @@ export class PdfReportService {
       gameName,
       scenarioName: 'Arena Virtual de Visão Computacional',
       protocolDescription: 'Treino neuromotor com captura óptica do esqueleto articular (33 landmarks a 60 FPS).',
+      gameBodySegment: 'upper_limbs',
+      gameMechanic: 'reach',
       durationSeconds: Math.round(metrics.elapsedSeconds),
       totalScore: metrics.score,
       performanceGrade: grade,
       targetsHit: metrics.starsCollected,
-      totalTargets: metrics.totalAttempts || metrics.starsCollected,
+      totalTargets: totalTargetsValue,
       accuracyPercentage: Math.round(metrics.accuracyPercentage),
 
       averageReactionTimeMs: Math.round(metrics.averageReactionTimeMs || 0),
@@ -330,6 +410,9 @@ export class PdfReportService {
       averageAngularVelocityDegPerSec: hasRealBio ? biomechanics?.averageAngularVelocityDegPerSec : undefined,
       peakAngularVelocityDegPerSec: hasRealBio ? biomechanics?.peakAngularVelocityDegPerSec : undefined,
       reachHeatmap: hasRealBio ? biomechanics?.reachHeatmap : undefined,
+
+      longitudinal,
+      normativeBenchmark,
 
       movementsList: movements,
 
@@ -373,6 +456,35 @@ export class PdfReportService {
     const shoulderDeg = agg.hasRealBiomechanics ? agg.avgShoulderElevationDeg : 0;
 
     const activePatient = PatientProfileService.getInstance().getActivePatient();
+    const patientSex = patientOverrides?.patientSex ?? activePatient?.sex ?? 'unspecified';
+    const resolvedCondition =
+      patientOverrides?.condition ||
+      activePatient?.condition ||
+      'Acompanhamento Evolutivo Neurofuncional';
+
+    const storedSessions = DashboardService.getInstance().getSessions(activePatient?.id);
+    const longitudinal = patientOverrides?.longitudinal ?? buildLongitudinalProgress(storedSessions);
+    const avgDurationPerSession =
+      dashboardData.totalSessions > 0
+        ? Math.round(dashboardData.totalDurationSeconds / dashboardData.totalSessions)
+        : dashboardData.totalDurationSeconds;
+    const avgTargetsPerSession =
+      dashboardData.totalSessions > 0
+        ? Math.max(1, Math.round(dashboardData.totalMovements / dashboardData.totalSessions))
+        : Math.max(1, dashboardData.totalMovements);
+
+    const normativeBenchmark =
+      patientOverrides?.normativeBenchmark ??
+      computeNormativeTimeComparison({
+        gameName: 'Consolidado Multissessões',
+        totalTargets: avgTargetsPerSession,
+        targetsHit: dashboardData.totalSessions > 0 ? avgTargetsPerSession : 0,
+        actualDurationSec: avgDurationPerSession,
+        patientSex,
+        patientCondition: resolvedCondition,
+        bodySegment: 'upper_limbs',
+        mechanic: 'reach',
+      });
 
     return {
       patientName:
@@ -383,10 +495,8 @@ export class PdfReportService {
         patientOverrides?.patientId ||
         activePatient?.code ||
         `PAC-${Math.floor(10000 + Math.random() * 90000)}`,
-      condition:
-        patientOverrides?.condition ||
-        activePatient?.condition ||
-        'Acompanhamento Evolutivo Neurofuncional',
+      patientSex,
+      condition: resolvedCondition,
       affectedLimb:
         patientOverrides?.affectedLimb ||
         activePatient?.affectedLimb ||
@@ -400,8 +510,10 @@ export class PdfReportService {
       gameName: 'Relatório Evolutivo Multissessões',
       scenarioName: 'Consolidado Histórico Real de Gameterapia',
       protocolDescription: `Histórico clínico real agregado de ${dashboardData.totalSessions} sessões e ${dashboardData.totalMovements} repetições registradas.`,
+      gameBodySegment: 'upper_limbs',
+      gameMechanic: 'reach',
       durationSeconds: dashboardData.totalDurationSeconds,
-      totalScore: dashboardData.totalMovements * 10,
+      totalScore: longitudinal.latestScore || dashboardData.totalMovements * 10,
       performanceGrade: grade,
       targetsHit: dashboardData.totalMovements,
       totalTargets: dashboardData.totalMovements,
@@ -425,6 +537,9 @@ export class PdfReportService {
       trunkCompensationRate: agg.hasRealBiomechanics ? agg.trunkCompensationRate : undefined,
       reachHeatmap: agg.reachHeatmap,
 
+      longitudinal,
+      normativeBenchmark,
+
       clinicalObservations:
         dashboardData.totalSessions > 0
           ? `Análise longitudinal real baseada em ${dashboardData.totalSessions} sessões concluídas e ${dashboardData.totalMovements} movimentos válidos (precisão média de ${accuracy}%).`
@@ -438,9 +553,51 @@ export class PdfReportService {
   }
 
   /**
-   * Constrói e formata o documento PDF clínico formal (2 páginas A4) com gráficos vetoriais nativos
+   * Recalcula o comparativo normativo quando sexo ou diagnóstico é ajustado na prévia do laudo.
+   */
+  public recalculateBenchmark(data: ClinicalReportData): ClinicalReportData {
+    const normativeBenchmark = computeNormativeTimeComparison({
+      gameName: data.gameName,
+      totalTargets: Math.max(1, data.totalTargets || 1),
+      targetsHit: data.targetsHit,
+      actualDurationSec: data.durationSeconds,
+      patientSex: data.patientSex ?? 'unspecified',
+      patientCondition: data.condition,
+      bodySegment: data.gameBodySegment,
+      mechanic: data.gameMechanic,
+      holdDurationMs: data.holdDurationMs,
+      difficulty: data.gameDifficulty,
+      ballMotionMode: data.ballMotionMode,
+    });
+    return {
+      ...data,
+      normativeBenchmark,
+    };
+  }
+
+  /**
+   * Constrói e formata o documento PDF clínico formal (3 páginas A4) com gráficos vetoriais nativos
    */
   public async generateClinicalPdf(data: ClinicalReportData): Promise<JsPdfType> {
+    const resolvedData =
+      data.normativeBenchmark && data.longitudinal
+        ? data
+        : {
+            ...this.recalculateBenchmark(data),
+            longitudinal:
+              data.longitudinal ??
+              buildLongitudinalProgress(DashboardService.getInstance().getSessions(), {
+                score: data.totalScore,
+                durationSeconds: data.durationSeconds,
+                accuracy: data.accuracyPercentage,
+                movementsCount: Math.max(1, data.targetsHit),
+                starsCollected: data.targetsHit,
+                totalTargets: data.totalTargets,
+                movementName: data.gameName,
+                grade: data.performanceGrade,
+              }),
+          };
+
     const { jsPDF } = await import('jspdf');
     const doc = new jsPDF({
       orientation: 'portrait',
@@ -452,29 +609,38 @@ export class PdfReportService {
     // =========================================================================
     // PÁGINA 1: EXAME CLÍNICO, PARÂMETROS E GRÁFICOS BIOMECÂNICOS
     // =========================================================================
-    this.renderHeader(doc, data, 1);
-    this.renderPatientCard(doc, data, 32);
-    this.renderSessionMetricsGrid(doc, data, 70);
-    this.renderLateralDistributionBar(doc, data, 116);
-    const hasHeatmap = Boolean(data.reachHeatmap && data.reachHeatmap.totalHits > 0);
+    this.renderHeader(doc, resolvedData, 1, 3);
+    this.renderPatientCard(doc, resolvedData, 32);
+    this.renderSessionMetricsGrid(doc, resolvedData, 70);
+    this.renderLateralDistributionBar(doc, resolvedData, 116);
+    const hasHeatmap = Boolean(resolvedData.reachHeatmap && resolvedData.reachHeatmap.totalHits > 0);
     if (hasHeatmap) {
-      this.renderRadarChart(doc, data, 58, 181, 21, true);
-      this.renderReachHeatmap(doc, data.reachHeatmap!, 118, 151, 76, 56);
+      this.renderRadarChart(doc, resolvedData, 58, 181, 21, true);
+      this.renderReachHeatmap(doc, resolvedData.reachHeatmap!, 118, 151, 76, 56);
     } else {
-      this.renderRadarChart(doc, data, 105, 178, 26, false);
+      this.renderRadarChart(doc, resolvedData, 105, 178, 26, false);
     }
-    this.renderFooter(doc, 1, 2);
+    this.renderFooter(doc, 1, 3);
 
     // =========================================================================
-    // PÁGINA 2: EMBASAMENTO CIENTÍFICO, TABELA NORMATIVA & PARECER DO FISIOTERAPEUTA
+    // PÁGINA 2: EVOLUÇÃO DE PONTUAÇÕES & COMPARATIVO NORMATIVO (SEXO / AVC / PARKINSON)
     // =========================================================================
     doc.addPage();
-    this.renderHeader(doc, data, 2);
-    this.renderScientificAnalysisSection(doc, data, 32);
-    this.renderNormativeTable(doc, data, 94);
-    this.renderTherapistConclusionSection(doc, data, 162);
-    this.renderSignatureAndStampSection(doc, data, 240);
-    this.renderFooter(doc, 2, 2);
+    this.renderHeader(doc, resolvedData, 2, 3);
+    this.renderLongitudinalProgressSection(doc, resolvedData, 32);
+    this.renderNormativeBenchmarkSection(doc, resolvedData, 139);
+    this.renderFooter(doc, 2, 3);
+
+    // =========================================================================
+    // PÁGINA 3: EMBASAMENTO CIENTÍFICO, TABELA NORMATIVA & PARECER DO FISIOTERAPEUTA
+    // =========================================================================
+    doc.addPage();
+    this.renderHeader(doc, resolvedData, 3, 3);
+    this.renderScientificAnalysisSection(doc, resolvedData, 32);
+    this.renderNormativeTable(doc, resolvedData, 94);
+    this.renderTherapistConclusionSection(doc, resolvedData, 162);
+    this.renderSignatureAndStampSection(doc, resolvedData, 240);
+    this.renderFooter(doc, 3, 3);
 
     return doc;
   }
@@ -496,7 +662,12 @@ export class PdfReportService {
   // SUB-ROTINAS DE RENDERIZAÇÃO VETORIAL DA PÁGINA 1
   // =========================================================================
 
-  private renderHeader(doc: JsPdfType, data: ClinicalReportData, pageNumber: number): void {
+  private renderHeader(
+    doc: JsPdfType,
+    data: ClinicalReportData,
+    pageNumber: number,
+    totalPages = 3
+  ): void {
     // Faixa superior azul institucional
     doc.setFillColor(15, 23, 42); // slate-900
     doc.rect(0, 0, 210, 24, 'F');
@@ -531,7 +702,7 @@ export class PdfReportService {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(248, 250, 252);
-    doc.text(`Página ${pageNumber} de 2`, 196, 11, { align: 'right' });
+    doc.text(`Página ${pageNumber} de ${totalPages}`, 196, 11, { align: 'right' });
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(148, 163, 184);
@@ -542,7 +713,7 @@ export class PdfReportService {
     doc.setFillColor(248, 250, 252); // slate-50
     doc.setDrawColor(226, 232, 240); // slate-200
     doc.setLineWidth(0.4);
-    doc.roundedRect(14, startY, 182, 32, 3, 3, 'FD');
+    doc.roundedRect(14, startY, 182, 33, 3, 3, 'FD');
 
     // Título da Seção
     doc.setFillColor(30, 41, 59); // slate-800
@@ -553,64 +724,89 @@ export class PdfReportService {
     doc.setFontSize(7.5);
     doc.text('1. DADOS DE IDENTIFICAÇÃO DO PACIENTE & PROTOCOLO TERAPÊUTICO', 18, startY + 4.5);
 
-    // Coluna 1: Paciente & Condição
+    // Coluna 1: Paciente, Condição, Membro & Sexo Biológico
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
-    doc.text('PACIENTE:', 18, startY + 12);
+    doc.text('PACIENTE:', 18, startY + 11.5);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(15, 23, 42);
-    doc.text(data.patientName, 36, startY + 12);
+    doc.text(data.patientName, 36, startY + 11.5);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
-    doc.text('CONDIÇÃO:', 18, startY + 18);
+    doc.text('CONDIÇÃO:', 18, startY + 17);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(15, 23, 42);
-    doc.text(data.condition, 37, startY + 18);
+    doc.text(data.condition, 37, startY + 17);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
-    doc.text('MEMBRO / FOCO:', 18, startY + 24);
+    doc.text('MEMBRO / FOCO:', 18, startY + 22.5);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(234, 88, 12); // orange-600
-    doc.text(data.affectedLimb, 44, startY + 24);
+    doc.text(data.affectedLimb, 44, startY + 22.5);
+
+    const sexDisplay =
+      data.patientSex === 'male'
+        ? 'Masculino'
+        : data.patientSex === 'female'
+          ? 'Feminino'
+          : 'Não informado';
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text('SEXO BIOM.:', 18, startY + 28);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(15, 23, 42);
+    doc.text(sexDisplay, 39, startY + 28);
 
     // Coluna 2: Protocolo & Sessão
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
-    doc.text('PROTOCOLO / JOGO:', 115, startY + 12);
+    doc.text('PROTOCOLO / JOGO:', 115, startY + 11.5);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(15, 23, 42);
-    doc.text(data.gameName, 147, startY + 12);
+    doc.text(data.gameName, 147, startY + 11.5);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
-    doc.text('DATA & HORA:', 115, startY + 18);
+    doc.text('DATA & HORA:', 115, startY + 17);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(15, 23, 42);
-    doc.text(`${data.sessionDate} às ${data.sessionTime}`, 138, startY + 18);
+    doc.text(`${data.sessionDate} às ${data.sessionTime}`, 138, startY + 17);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
-    doc.text('PROFISSIONAL:', 115, startY + 24);
+    doc.text('PROFISSIONAL:', 115, startY + 22.5);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(15, 23, 42);
     const crefitoLabel = data.therapistCrefito?.trim()
       ? data.therapistCrefito.trim()
       : 'Registro não informado';
-    doc.text(`${data.therapistName} (${crefitoLabel})`, 138, startY + 24);
+    doc.text(`${data.therapistName} (${crefitoLabel})`, 138, startY + 22.5);
+
+    const sessionsCount = data.longitudinal?.totalSessions ?? 1;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text('HISTÓRICO:', 115, startY + 28);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(37, 99, 235);
+    doc.text(`${sessionsCount} ${sessionsCount === 1 ? 'sessão registrada' : 'sessões registradas'}`, 134, startY + 28);
   }
 
   private renderSessionMetricsGrid(doc: JsPdfType, data: ClinicalReportData, startY: number): void {
@@ -973,14 +1169,444 @@ export class PdfReportService {
   }
 
   // =========================================================================
-  // SUB-ROTINAS DE RENDERIZAÇÃO VETORIAL DA PÁGINA 2
+  // SUB-ROTINAS DE RENDERIZAÇÃO VETORIAL DA PÁGINA 2 (EVOLUÇÃO & NORMATIVA)
+  // =========================================================================
+
+  private renderLongitudinalProgressSection(
+    doc: JsPdfType,
+    data: ClinicalReportData,
+    startY: number
+  ): void {
+    const prog = data.longitudinal ?? buildLongitudinalProgress([], { score: data.totalScore });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text('5. EVOLUÇÃO DE PONTUAÇÕES (PARTIDA A PARTIDA, DIA A DIA E SEMANA A SEMANA)', 14, startY);
+
+    // Faixa resumo de KPIs longitudinais
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(14, startY + 3.5, 182, 11, 2, 2, 'FD');
+
+    const deltaPrevText =
+      prog.scoreDeltaFromPrevious === null
+        ? 'Linha de base'
+        : `${prog.scoreDeltaFromPrevious >= 0 ? '+' : ''}${prog.scoreDeltaFromPrevious} pts vs anterior`;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(30, 41, 59);
+    doc.text(`Sessões acumuladas: ${prog.totalSessions}`, 18, startY + 10);
+    doc.text(`Melhor pontuação: ${prog.bestScore} pts`, 62, startY + 10);
+    doc.text(`Média geral: ${prog.averageScore} pts`, 108, startY + 10);
+    doc.setTextColor(
+      prog.trend === 'improving' ? 5 : prog.trend === 'declining' ? 220 : 37,
+      prog.trend === 'improving' ? 150 : prog.trend === 'declining' ? 38 : 99,
+      prog.trend === 'improving' ? 105 : prog.trend === 'declining' ? 38 : 235
+    );
+    doc.text(`${prog.trendLabel} (${deltaPrevText})`, 192, startY + 10, { align: 'right' });
+
+    const topY = startY + 17.5; // y = 49.5
+    const boxH = 82;
+
+    // Esquerda: Gráfico Partida a Partida
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(14, topY, 95, boxH, 2.5, 2.5, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text('PARTIDA A PARTIDA (PONTUAÇÃO CRONOLÓGICA)', 18, topY + 6);
+
+    const matches = prog.matches.slice(-10);
+    const plotX = 24;
+    const plotY = topY + 13;
+    const plotW = 79;
+    const plotH = 51;
+    const maxScore = Math.max(100, ...matches.map((m) => m.score));
+
+    // Linhas de grade horizontais (0, 50%, 100%)
+    [0, 0.5, 1].forEach((ratio) => {
+      const gy = plotY + plotH - ratio * plotH;
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.2);
+      doc.line(plotX, gy, plotX + plotW, gy);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`${Math.round(maxScore * ratio)}`, plotX - 2, gy + 1.5, { align: 'right' });
+    });
+
+    if (matches.length >= 2) {
+      const coords = matches.map((m, idx) => {
+        const px = plotX + (idx / (matches.length - 1)) * plotW;
+        const py = plotY + plotH - (m.score / maxScore) * plotH;
+        return { px, py, match: m };
+      });
+
+      doc.setDrawColor(37, 99, 235);
+      doc.setLineWidth(0.75);
+      for (let i = 0; i < coords.length - 1; i++) {
+        doc.line(coords[i].px, coords[i].py, coords[i + 1].px, coords[i + 1].py);
+      }
+
+      coords.forEach((pt, idx) => {
+        const isLast = idx === coords.length - 1;
+        doc.setFillColor(isLast ? 16 : 37, isLast ? 185 : 99, isLast ? 129 : 235);
+        doc.circle(pt.px, pt.py, isLast ? 1.8 : 1.3, 'F');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(5.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(`${pt.match.score}`, pt.px, pt.py - 2.5, { align: 'center' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(5);
+        doc.setTextColor(100, 116, 139);
+        doc.text(`#${pt.match.matchNumber}`, pt.px, plotY + plotH + 4.5, { align: 'center' });
+        doc.text(pt.match.date, pt.px, plotY + plotH + 8.5, { align: 'center' });
+      });
+    } else if (matches.length === 1) {
+      const m = matches[0];
+      const px = plotX + plotW / 2;
+      const py = plotY + plotH - (m.score / maxScore) * plotH;
+      doc.setFillColor(37, 99, 235);
+      doc.circle(px, py, 2.0, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`${m.score} pts`, px, py - 3.5, { align: 'center' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`#1 (${m.date}) - Linha de base inicial`, px, plotY + plotH + 7, { align: 'center' });
+    }
+
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(5.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Ponto verde indica a partida atual avaliada', 18, topY + boxH - 2.5);
+
+    // Direita Superior: Tabela Dia a Dia
+    const rightX = 113;
+    const rightW = 83;
+    const dayTableH = 39;
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(rightX, topY, rightW, dayTableH, 2.5, 2.5, 'FD');
+
+    doc.setFillColor(30, 41, 59);
+    doc.rect(rightX, topY, rightW, 6.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('DIA A DIA (ÚLTIMOS DIAS ATIVOS)', rightX + 3, topY + 4.4);
+
+    doc.setFillColor(241, 245, 249);
+    doc.rect(rightX, topY + 6.5, rightW, 5.2, 'F');
+    doc.setTextColor(51, 65, 85);
+    doc.setFontSize(5.8);
+    doc.text('DATA', rightX + 3, topY + 10.2);
+    doc.text('SESS.', rightX + 26, topY + 10.2);
+    doc.text('MÉDIA PTS', rightX + 43, topY + 10.2);
+    doc.text('PRECISÃO', rightX + 66, topY + 10.2);
+
+    const dailyRows = prog.daily.slice(-5);
+    dailyRows.forEach((d, idx) => {
+      const ry = topY + 11.7 + idx * 5.2;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6);
+      doc.setTextColor(15, 23, 42);
+      doc.text(d.label, rightX + 3, ry + 3.6);
+      doc.text(`${d.sessionsCount}`, rightX + 28, ry + 3.6);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(37, 99, 235);
+      doc.text(`${d.avgScore}`, rightX + 47, ry + 3.6);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(16, 185, 129);
+      doc.text(`${d.avgAccuracy}%`, rightX + 68, ry + 3.6);
+    });
+
+    // Direita Inferior: Tabela Semana a Semana
+    const weekY = topY + 43;
+    const weekTableH = 39;
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(rightX, weekY, rightW, weekTableH, 2.5, 2.5, 'FD');
+
+    doc.setFillColor(30, 41, 59);
+    doc.rect(rightX, weekY, rightW, 6.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('SEMANA A SEMANA (EVOLUÇÃO SEMANAL)', rightX + 3, weekY + 4.4);
+
+    doc.setFillColor(241, 245, 249);
+    doc.rect(rightX, weekY + 6.5, rightW, 5.2, 'F');
+    doc.setTextColor(51, 65, 85);
+    doc.setFontSize(5.8);
+    doc.text('SEMANA', rightX + 3, weekY + 10.2);
+    doc.text('SESS.', rightX + 29, weekY + 10.2);
+    doc.text('MÉDIA PTS', rightX + 45, weekY + 10.2);
+    doc.text('VAR.', rightX + 68, weekY + 10.2);
+
+    const weeklyRows = prog.weekly.slice(-4);
+    weeklyRows.forEach((w, idx) => {
+      const ry = weekY + 12.2 + idx * 6.0;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6);
+      doc.setTextColor(15, 23, 42);
+      doc.text(w.label, rightX + 3, ry + 4.0);
+      doc.text(`${w.sessionsCount}`, rightX + 31, ry + 4.0);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(37, 99, 235);
+      doc.text(`${w.avgScore}`, rightX + 48, ry + 4.0);
+      const varStr =
+        w.scoreDeltaFromPrevWeek === null
+          ? '-'
+          : `${w.scoreDeltaFromPrevWeek >= 0 ? '+' : ''}${w.scoreDeltaFromPrevWeek}`;
+      doc.setTextColor(
+        w.scoreDeltaFromPrevWeek !== null && w.scoreDeltaFromPrevWeek >= 0 ? 5 : 100,
+        w.scoreDeltaFromPrevWeek !== null && w.scoreDeltaFromPrevWeek >= 0 ? 150 : 116,
+        w.scoreDeltaFromPrevWeek !== null && w.scoreDeltaFromPrevWeek >= 0 ? 105 : 139
+      );
+      doc.text(varStr, rightX + 69, ry + 4.0);
+    });
+  }
+
+  private renderNormativeBenchmarkSection(
+    doc: JsPdfType,
+    data: ClinicalReportData,
+    startY: number
+  ): void {
+    const bench =
+      data.normativeBenchmark ??
+      computeNormativeTimeComparison({
+        gameName: data.gameName,
+        totalTargets: Math.max(1, data.totalTargets || 1),
+        targetsHit: data.targetsHit,
+        actualDurationSec: data.durationSeconds,
+        patientSex: data.patientSex ?? 'unspecified',
+        patientCondition: data.condition,
+        bodySegment: data.gameBodySegment,
+        mechanic: data.gameMechanic,
+        holdDurationMs: data.holdDurationMs,
+        difficulty: data.gameDifficulty,
+        ballMotionMode: data.ballMotionMode,
+      });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      '6. COMPARATIVO DE TEMPO: PACIENTE vs EXPECTATIVA (SAUDÁVEL, PARKINSON E AVC)',
+      14,
+      startY
+    );
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`${bench.protocolContextLabel} • Referência aplicada: ${bench.sexUsedLabel}`, 14, startY + 4.5);
+
+    // Quadro de Barras Horizontais Comparativas
+    const barCardY = startY + 8;
+    const barCardH = 44;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(14, barCardY, 182, barCardH, 2.5, 2.5, 'FD');
+
+    const exp = bench.selectedExpectations;
+    const maxScale = Math.max(
+      exp.stroke.totalMaxSec,
+      bench.patientProjectedTotalSec ?? 0,
+      10
+    );
+
+    const playerBarColor: [number, number, number] =
+      bench.functionalBand === 'healthy_range'
+        ? [16, 185, 129]
+        : bench.functionalBand === 'transition_mild'
+          ? [2, 132, 199]
+          : bench.functionalBand === 'parkinson_range'
+            ? [245, 158, 11]
+            : [234, 88, 12];
+
+    const bars = [
+      {
+        label: bench.isProjected ? 'Paciente (Proj. Meta)' : 'Paciente Atual',
+        totalSec: bench.patientProjectedTotalSec ?? 0,
+        perTargetLabel:
+          bench.patientSecPerTarget !== null && bench.patientProjectedTotalSec !== null
+            ? `${bench.patientProjectedTotalSec}s (${bench.patientSecPerTarget}s/alvo)`
+            : 'Sem alvos concl.',
+        color: playerBarColor,
+      },
+      {
+        label: 'Saudável Esperado',
+        totalSec: exp.healthy.totalTypicalSec,
+        perTargetLabel: `${exp.healthy.totalTypicalSec}s (${exp.healthy.perTargetTypicalSec}s/alvo)`,
+        color: [5, 150, 105] as [number, number, number],
+      },
+      {
+        label: 'Parkinson Esperado',
+        totalSec: exp.parkinson.totalTypicalSec,
+        perTargetLabel: `${exp.parkinson.totalTypicalSec}s (${exp.parkinson.perTargetTypicalSec}s/alvo)`,
+        color: [217, 119, 6] as [number, number, number],
+      },
+      {
+        label: 'Pós-AVC Esperado',
+        totalSec: exp.stroke.totalTypicalSec,
+        perTargetLabel: `${exp.stroke.totalTypicalSec}s (${exp.stroke.perTargetTypicalSec}s/alvo)`,
+        color: [220, 38, 38] as [number, number, number],
+      },
+    ];
+
+    bars.forEach((b, idx) => {
+      const rowY = barCardY + 6 + idx * 9.2;
+      doc.setFont('helvetica', idx === 0 ? 'bold' : 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(30, 41, 59);
+      doc.text(b.label, 18, rowY + 3.8);
+
+      const trackX = 56;
+      const trackW = 92;
+      doc.setFillColor(226, 232, 240);
+      doc.roundedRect(trackX, rowY, trackW, 5.2, 1.5, 1.5, 'F');
+
+      if (b.totalSec > 0) {
+        const fillW = Math.min(trackW, Math.max(3, (b.totalSec / maxScale) * trackW));
+        doc.setFillColor(b.color[0], b.color[1], b.color[2]);
+        doc.roundedRect(trackX, rowY, fillW, 5.2, 1.5, 1.5, 'F');
+      }
+
+      doc.setFont('helvetica', idx === 0 ? 'bold' : 'normal');
+      doc.setFontSize(6.8);
+      doc.setTextColor(15, 23, 42);
+      doc.text(b.perTargetLabel, trackX + trackW + 4, rowY + 3.8);
+    });
+
+    // Tabela Estratificada por Sexo Biológico (Masculino e Feminino)
+    const tableY = startY + 56;
+    const cols = [46, 46, 46, 44];
+    const rowH = 6.8;
+
+    doc.setFillColor(30, 41, 59);
+    doc.rect(14, tableY, 182, rowH, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.4);
+    const hdrs = [
+      'PERFIL CLÍNICO',
+      'MASCULINO (TOTAL / ALVO)',
+      'FEMININO (TOTAL / ALVO)',
+      'FAIXA ESPERADA (ALVO)',
+    ];
+    let hx = 14;
+    hdrs.forEach((h, i) => {
+      doc.text(h, hx + 2.5, tableY + 4.5);
+      hx += cols[i];
+    });
+
+    const tableRows = [
+      {
+        name: 'Adulto Saudável',
+        m: bench.bySex.male.healthy,
+        f: bench.bySex.female.healthy,
+      },
+      {
+        name: 'Doença de Parkinson',
+        m: bench.bySex.male.parkinson,
+        f: bench.bySex.female.parkinson,
+      },
+      {
+        name: 'Pós-AVC (Hemiparesia)',
+        m: bench.bySex.male.stroke,
+        f: bench.bySex.female.stroke,
+      },
+    ];
+
+    tableRows.forEach((r, idx) => {
+      const ry = tableY + rowH + idx * rowH;
+      const bg = idx % 2 === 0 ? 255 : 248;
+      doc.setFillColor(bg, bg, bg);
+      doc.rect(14, ry, 182, rowH, 'F');
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.2);
+      doc.line(14, ry + rowH, 196, ry + rowH);
+
+      let cx = 14;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.6);
+      doc.setTextColor(15, 23, 42);
+      doc.text(r.name, cx + 2.5, ry + 4.6);
+
+      cx += cols[0];
+      doc.setFont('helvetica', 'normal');
+      doc.text(`${r.m.totalTypicalSec}s (${r.m.perTargetTypicalSec}s/alvo)`, cx + 2.5, ry + 4.6);
+
+      cx += cols[1];
+      doc.text(`${r.f.totalTypicalSec}s (${r.f.perTargetTypicalSec}s/alvo)`, cx + 2.5, ry + 4.6);
+
+      cx += cols[2];
+      doc.setTextColor(71, 85, 105);
+      doc.text(
+        `${Math.min(r.m.perTargetMinSec, r.f.perTargetMinSec)}s - ${Math.max(r.m.perTargetMaxSec, r.f.perTargetMaxSec)}s`,
+        cx + 2.5,
+        ry + 4.6
+      );
+    });
+
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.35);
+    doc.rect(14, tableY, 182, rowH * 4, 'D');
+
+    // Box de Guia de Conduta Clínica Baseado na Comparação
+    const guideY = startY + 87;
+    const guideH = 51;
+    doc.setFillColor(240, 249, 255); // sky-50
+    doc.setDrawColor(186, 230, 253); // sky-200
+    doc.roundedRect(14, guideY, 182, guideH, 2.5, 2.5, 'FD');
+
+    doc.setFillColor(2, 132, 199);
+    doc.rect(14, guideY, 2.5, guideH, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(3, 105, 161);
+    const slowerBadge =
+      bench.percentSlowerThanHealthy !== null
+        ? ` • ${bench.percentSlowerThanHealthy >= 0 ? '+' : ''}${bench.percentSlowerThanHealthy}% vs saudável`
+        : '';
+    doc.text(`GUIA PARA CONDUÇÃO DO ATENDIMENTO • ${bench.bandLabel.toUpperCase()}${slowerBadge}`, 19, guideY + 6.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(30, 41, 59);
+    doc.text(doc.splitTextToSize(bench.clinicalGuidance, 172), 19, guideY + 13);
+
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(6.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text(doc.splitTextToSize(bench.scientificBasis, 172), 19, guideY + 38);
+  }
+
+  // =========================================================================
+  // SUB-ROTINAS DE RENDERIZAÇÃO VETORIAL DA PÁGINA 3
   // =========================================================================
 
   private renderScientificAnalysisSection(doc: JsPdfType, data: ClinicalReportData, startY: number): void {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(15, 23, 42);
-    doc.text('5. ANÁLISE NEUROBIOMECÂNICA APLICADA (AVC & DOENÇA DE PARKINSON)', 14, startY);
+    doc.text('7. ANÁLISE NEUROBIOMECÂNICA APLICADA (AVC & DOENÇA DE PARKINSON)', 14, startY);
 
     // Box 1: Perspectiva de AVC / Hemiparesia
     doc.setFillColor(248, 250, 252);
@@ -1034,7 +1660,7 @@ export class PdfReportService {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(15, 23, 42);
-    doc.text('6. TABELA DE REFERÊNCIA NORMATIVA E EMBASAMENTO CIENTÍFICO', 14, startY);
+    doc.text('8. TABELA DE REFERÊNCIA NORMATIVA E EMBASAMENTO CIENTÍFICO', 14, startY);
 
     const tableHeaders = ['PARÂMETRO BIOMECÂNICO', 'VALOR OBTIDO', 'FAIXA TERAPÊUTICA', 'EMBASAMENTO CIENTÍFICO'];
     const colWidths = [45, 28, 38, 71];
@@ -1133,7 +1759,7 @@ export class PdfReportService {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(15, 23, 42);
-    doc.text('7. PARECER CONCLUSIVO DO FISIOTERAPEUTA & CONDUTAS TERAPÊUTICAS', 14, startY);
+    doc.text('9. PARECER CONCLUSIVO DO FISIOTERAPEUTA & CONDUTAS TERAPÊUTICAS', 14, startY);
 
     // Parecer Clínico
     doc.setFillColor(248, 250, 252);

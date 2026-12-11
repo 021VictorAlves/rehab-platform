@@ -160,7 +160,7 @@ describe('PdfReportService & Emissão de Laudo Fisioterapêutico', () => {
     expect(report.movementSmoothnessIndex).toBe(87);
   });
 
-  it('deve gerar documento PDF assíncrono com 2 páginas formatadas e gráficos vetoriais nativos', async () => {
+  it('deve gerar documento PDF assíncrono com 3 páginas formatadas e gráficos vetoriais nativos', async () => {
     const mockMetrics: GameMetrics = {
       score: 180,
       elapsedTimeMs: 100000,
@@ -184,7 +184,7 @@ describe('PdfReportService & Emissão de Laudo Fisioterapêutico', () => {
 
     const doc = await service.generateClinicalPdf(reportData);
     expect(doc).toBeDefined();
-    expect(doc.getNumberOfPages()).toBe(2);
+    expect(doc.getNumberOfPages()).toBe(3);
 
     const pdfOutput = doc.output('arraybuffer');
     expect(pdfOutput.byteLength).toBeGreaterThan(1000);
@@ -221,7 +221,67 @@ describe('PdfReportService & Emissão de Laudo Fisioterapêutico', () => {
     });
 
     const doc = await service.generateClinicalPdf(reportData);
-    expect(doc.getNumberOfPages()).toBe(2);
+    expect(doc.getNumberOfPages()).toBe(3);
     expect(doc.output('arraybuffer').byteLength).toBeGreaterThan(1200);
+  });
+
+  it('deve anexar histórico longitudinal, benchmark por sexo e recalcular ao alterar sexo biológico', () => {
+    const dashboardService = DashboardService.getInstance();
+    dashboardService.recordCompletedSession({
+      id: 'hist_1',
+      score: 140,
+      durationSeconds: 45,
+      accuracy: 80,
+      movementsCount: 15,
+      starsCollected: 15,
+      completedAt: Date.now() - 86400000,
+      movementName: 'Reach Stars',
+    });
+
+    const summaryReport = service.createFromCompletionSummary(
+      {
+        spec: {
+          game: 'Reach Stars',
+          targets: 15,
+          duration: 90,
+          movements: ['right_arm_up'],
+          bodySegment: 'upper_limbs',
+          mechanic: 'reach',
+        },
+        completedAt: new Date().toISOString(),
+        completedGoal: true,
+        performanceGrade: 'A',
+        metrics: {
+          score: 195,
+          targetsHit: 15,
+          targetsRemaining: 0,
+          totalAttempts: 17,
+          accuracyPercentage: 88,
+          elapsedSeconds: 36,
+          remainingSeconds: 54,
+          averageReactionTimeMs: 520,
+          fastestHitMs: 310,
+          currentCombo: 4,
+          maxCombo: 6,
+          rightLimbHits: 15,
+          leftLimbHits: 0,
+        },
+      },
+      { patientSex: 'male', condition: 'Doença de Parkinson' }
+    );
+
+    expect(summaryReport.longitudinal?.totalSessions).toBe(2);
+    expect(summaryReport.longitudinal?.scoreDeltaFromPrevious).toBe(55);
+    expect(summaryReport.normativeBenchmark?.referenceSex).toBe('male');
+    expect(summaryReport.normativeBenchmark?.bySex.male.healthy.totalTypicalSec).toBeLessThan(
+      summaryReport.normativeBenchmark!.bySex.female.healthy.totalTypicalSec
+    );
+
+    const recalculated = service.recalculateBenchmark({
+      ...summaryReport,
+      patientSex: 'female',
+    });
+    expect(recalculated.normativeBenchmark?.referenceSex).toBe('female');
+    expect(recalculated.normativeBenchmark?.sexUsedLabel).toBe('Feminino');
   });
 });

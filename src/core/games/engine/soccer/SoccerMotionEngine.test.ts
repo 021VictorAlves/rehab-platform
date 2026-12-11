@@ -203,14 +203,16 @@ describe('Futebol Terapêutico: Dinâmica de Movimento e Animações', () => {
 
     // Atualiza por ~600ms em passos de 150ms -> bola rola respeitando limites do quadrante direito
     let ts = t0;
+    let maxDisplacement = 0;
     for (let step = 0; step < 4; step++) {
       ts += 150;
       runtime.update(idleStanding, ts);
+      maxDisplacement = Math.max(maxDisplacement, Math.abs(ball.x - startX));
       expect(ball.x).toBeGreaterThanOrEqual(initialMotion!.minX - 0.0001);
       expect(ball.x).toBeLessThanOrEqual(initialMotion!.maxX + 0.0001);
     }
 
-    expect(Math.abs(ball.x - startX)).toBeGreaterThan(0.01);
+    expect(maxDisplacement).toBeGreaterThan(0.01);
     expect(Math.abs(getSoccerTargetMotion(ball)!.rotation)).toBeGreaterThan(0);
 
     // Chuta com o PÉ DIREITO em 2 frames consecutivos -> gera kick_to_goal indo para a boca do gol

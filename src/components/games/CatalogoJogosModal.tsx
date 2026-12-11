@@ -1,16 +1,7 @@
-import { useState, useMemo } from 'react';
-import {
-  Play,
-  X,
-  Search,
-  Target,
-  Clock,
-  Layers,
-  Activity,
-  HeartPulse,
-} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ChevronDown, Play, Search, X } from 'lucide-react';
 import { CATALOGO_JOGOS_TERAPEUTICOS } from '../../core/games/catalog';
-import type { CatalogGameItem, ClinicalCategory } from '../../core/games/catalog';
+import type { CatalogGameItem } from '../../core/games/catalog';
 import type { BallMotionMode, BallSpeed, GameSpecification } from '../../core/games/engine';
 import { sanitizeBackgroundUrl } from '../../core/security';
 import { useAccessibleModal } from '../common/useAccessibleModal';
@@ -21,386 +12,412 @@ export interface CatalogoJogosModalProps {
   onLaunchGame: (spec: GameSpecification) => void;
 }
 
+type CatalogTab =
+  | 'FEATURED'
+  | 'AVC_UPPER'
+  | 'PARKINSON'
+  | 'SOCCER_PROJECTOR'
+  | 'POSTURE_PRECISION'
+  | 'ALL';
+
+const FEATURED_GAME_IDS = new Set([
+  'futebol-goleiro',
+  'futebol-chute',
+  'pomar-direito',
+  'oceano-bolhas',
+  'isometria-zen',
+  'semaforo-cognitivo',
+]);
+
+function formatDurationShort(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s >= 60 && s % 60 === 0) {
+    return `${s / 60} min`;
+  }
+  if (s >= 60) {
+    const mins = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${mins}m ${String(rem).padStart(2, '0')}s`;
+  }
+  return `${s} s`;
+}
+
+function getCardBadge(item: CatalogGameItem): string | null {
+  switch (item.spec.mechanic) {
+    case 'hold':
+      return 'Isometria';
+    case 'trace':
+      return 'Trajeto';
+    case 'go_nogo':
+      return 'Go / No-Go';
+    default:
+      return item.spec.bodySegment === 'lower_limbs' ? 'Em pé' : null;
+  }
+}
+
 export function CatalogoJogosModal({ isOpen, onClose, onLaunchGame }: CatalogoJogosModalProps) {
   const dialogRef = useAccessibleModal(isOpen, onClose);
-  const [activeCategory, setActiveCategory] = useState<ClinicalCategory>('ALL');
+  const [activeTab, setActiveTab] = useState<CatalogTab>('FEATURED');
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [soccerMotionMode, setSoccerMotionMode] = useState<BallMotionMode>('static');
   const [soccerBallSpeed, setSoccerBallSpeed] = useState<BallSpeed>('normal');
 
-  const filteredGames = useMemo(() => {
-    return CATALOGO_JOGOS_TERAPEUTICOS.filter((item) => {
-      const matchesCategory =
-        activeCategory === 'ALL' ? true : item.category === activeCategory;
-      const matchesSearch =
-        searchTerm.trim() === ''
-          ? true
-          : item.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            item.subtitle.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            item.clinicalIndication.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            item.tag.toLowerCase().includes(searchTerm.toLowerCase());
-      return matchesCategory && matchesSearch;
-    });
-  }, [activeCategory, searchTerm]);
-
-  const categoryCounts = useMemo(() => {
-    const counts: Record<ClinicalCategory, number> = {
-      ALL: CATALOGO_JOGOS_TERAPEUTICOS.length,
-      SOCCER_PROJECTOR: 0,
+  const tabCounts = useMemo(() => {
+    const counts: Record<CatalogTab, number> = {
+      FEATURED: 0,
       AVC_UPPER: 0,
       PARKINSON: 0,
-      FINE_MOTOR: 0,
-      RELAXATION: 0,
+      SOCCER_PROJECTOR: 0,
+      POSTURE_PRECISION: 0,
+      ALL: CATALOGO_JOGOS_TERAPEUTICOS.length,
     };
+
     for (const item of CATALOGO_JOGOS_TERAPEUTICOS) {
-      counts[item.category] = (counts[item.category] || 0) + 1;
+      if (FEATURED_GAME_IDS.has(item.id)) counts.FEATURED += 1;
+      if (item.category === 'AVC_UPPER') counts.AVC_UPPER += 1;
+      else if (item.category === 'PARKINSON') counts.PARKINSON += 1;
+      else if (item.category === 'SOCCER_PROJECTOR') counts.SOCCER_PROJECTOR += 1;
+      else if (item.category === 'FINE_MOTOR' || item.category === 'RELAXATION') {
+        counts.POSTURE_PRECISION += 1;
+      }
     }
+
     return counts;
   }, []);
 
+  const filteredGames = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (q !== '') {
+      return CATALOGO_JOGOS_TERAPEUTICOS.filter(
+        (item) =>
+          item.title.toLowerCase().includes(q) ||
+          item.subtitle.toLowerCase().includes(q) ||
+          item.clinicalIndication.toLowerCase().includes(q) ||
+          item.tag.toLowerCase().includes(q)
+      );
+    }
+
+    return CATALOGO_JOGOS_TERAPEUTICOS.filter((item) => {
+      switch (activeTab) {
+        case 'FEATURED':
+          return FEATURED_GAME_IDS.has(item.id);
+        case 'AVC_UPPER':
+          return item.category === 'AVC_UPPER';
+        case 'PARKINSON':
+          return item.category === 'PARKINSON';
+        case 'SOCCER_PROJECTOR':
+          return item.category === 'SOCCER_PROJECTOR';
+        case 'POSTURE_PRECISION':
+          return item.category === 'FINE_MOTOR' || item.category === 'RELAXATION';
+        default:
+          return true;
+      }
+    });
+  }, [activeTab, searchTerm]);
+
   if (!isOpen) return null;
 
-  const getMechanicLabel = (mechanic?: string): string | null => {
-    switch (mechanic) {
-      case 'hold':
-        return 'Isometria 2s';
-      case 'trace':
-        return 'Trajeto Guiado';
-      case 'go_nogo':
-        return 'Go / No-Go';
-      default:
-        return null;
-    }
-  };
+  const hasSoccerVisible = filteredGames.some((item) => item.spec.targetType === 'soccer');
 
-  const getTargetIcon = (type?: string) => {
-    switch (type) {
-      case 'soccer':
-        return '⚽';
-      case 'fruit':
-        return '🍎';
-      case 'bubble':
-        return '🫧';
-      case 'star':
-        return '⭐';
-      case 'gem':
-        return '💎';
-      case 'butterfly':
-        return '🦋';
-      default:
-        return '🔮';
-    }
-  };
+  const tabs: Array<{ id: CatalogTab; label: string }> = [
+    { id: 'FEATURED', label: `Recomendados (${tabCounts.FEATURED})` },
+    { id: 'AVC_UPPER', label: `AVC e Braços (${tabCounts.AVC_UPPER})` },
+    { id: 'PARKINSON', label: `Parkinson (${tabCounts.PARKINSON})` },
+    { id: 'SOCCER_PROJECTOR', label: `Futebol e Pernas (${tabCounts.SOCCER_PROJECTOR})` },
+    { id: 'POSTURE_PRECISION', label: `Postura e Precisão (${tabCounts.POSTURE_PRECISION})` },
+    { id: 'ALL', label: `Todos (${tabCounts.ALL})` },
+  ];
 
-  const getTagColor = (tag: CatalogGameItem['tag']) => {
-    switch (tag) {
-      case 'AVC':
-        return 'bg-purple-500/20 text-purple-300 border-purple-500/30';
-      case 'Parkinson':
-        return 'bg-amber-500/20 text-amber-300 border-amber-500/30';
-      case 'Projetor':
-        return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
-      case 'Equilíbrio':
-        return 'bg-blue-500/20 text-blue-300 border-blue-500/30';
-      case 'Neuroplasticidade':
-        return 'bg-rose-500/20 text-rose-300 border-rose-500/30';
-      case 'Coordenação':
-        return 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30';
-    }
+  const handleLaunchItem = (item: CatalogGameItem) => {
+    const specToLaunch =
+      item.spec.targetType === 'soccer'
+        ? {
+            ...item.spec,
+            ballMotionMode: soccerMotionMode,
+            ballSpeed: soccerBallSpeed,
+          }
+        : item.spec;
+    onLaunchGame(specToLaunch);
+    onClose();
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-md animate-fadeIn"
       role="dialog"
       aria-modal="true"
       aria-label="Catálogo Clínico de Gameterapia"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full max-w-5xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 relative text-white space-y-6 max-h-[92vh] overflow-y-auto focus:outline-none"
+        className="w-full max-w-4xl max-h-[90vh] bg-[#f5f5f7] text-[#1d1d1f] rounded-[28px] border border-black/[0.08] shadow-[0_24px_60px_rgba(0,0,0,0.35)] flex flex-col overflow-hidden outline-none animate-appleSheetIn"
       >
-        {/* Botão Fechar */}
-        <button
-          onClick={onClose}
-          className="absolute top-5 right-5 text-slate-400 hover:text-white p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 transition-colors"
-        >
-          <X size={18} />
-        </button>
-
-        {/* Cabeçalho */}
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-rose-600 flex items-center justify-center text-white shadow-lg shadow-rose-600/25">
-            <HeartPulse size={24} />
-          </div>
-          <div>
-            <h2 className="text-xl font-bold flex items-center gap-2">
-              <span>Catálogo Clínico de Gameterapia</span>
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                {categoryCounts.ALL} Jogos Prontos
+        {/* Cabeçalho fixo minimalista */}
+        <div className="bg-white/85 backdrop-blur-xl border-b border-black/[0.06] px-6 py-4 space-y-3.5 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-xl font-semibold tracking-[-0.02em] text-[#1d1d1f]">
+                Jogos Corporais
+              </h2>
+              <span className="text-[12px] font-medium text-[#6e6e73] bg-[#f5f5f7] px-2.5 py-0.5 rounded-full">
+                {tabCounts.ALL} protocolos
               </span>
-            </h2>
-            <p className="text-xs text-slate-400">
-              Protocolos validados para AVC, Parkinson, reabilitação de marcha com projetores e amplitude motora
-            </p>
-          </div>
-        </div>
-
-        {/* Barra de Busca e Filtros de Categoria */}
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-          {/* Busca Rápida */}
-          <div className="relative w-full sm:w-72">
-            <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input
-              type="text"
-              placeholder="Buscar por patologia, membro ou jogo..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-            />
-          </div>
-
-          {/* Filtros em Pílulas */}
-          <div className="flex flex-wrap gap-1.5 text-xs font-semibold w-full sm:w-auto">
-            <button
-              onClick={() => setActiveCategory('ALL')}
-              className={`px-3 py-1.5 rounded-xl border transition-all ${
-                activeCategory === 'ALL'
-                  ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold'
-                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
-              }`}
-            >
-              Todos ({categoryCounts.ALL})
-            </button>
-            <button
-              onClick={() => setActiveCategory('SOCCER_PROJECTOR')}
-              className={`px-3 py-1.5 rounded-xl border transition-all ${
-                activeCategory === 'SOCCER_PROJECTOR'
-                  ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-bold'
-                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
-              }`}
-            >
-              ⚽ Futebol & Projetor ({categoryCounts.SOCCER_PROJECTOR})
-            </button>
-            <button
-              onClick={() => setActiveCategory('AVC_UPPER')}
-              className={`px-3 py-1.5 rounded-xl border transition-all ${
-                activeCategory === 'AVC_UPPER'
-                  ? 'bg-purple-500 text-white border-purple-400 font-bold'
-                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
-              }`}
-            >
-              🧠 AVC / Membro Superior ({categoryCounts.AVC_UPPER})
-            </button>
-            <button
-              onClick={() => setActiveCategory('PARKINSON')}
-              className={`px-3 py-1.5 rounded-xl border transition-all ${
-                activeCategory === 'PARKINSON'
-                  ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold'
-                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
-              }`}
-            >
-              🌊 Parkinson / Cognitivo ({categoryCounts.PARKINSON})
-            </button>
-            <button
-              onClick={() => setActiveCategory('FINE_MOTOR')}
-              className={`px-3 py-1.5 rounded-xl border transition-all ${
-                activeCategory === 'FINE_MOTOR'
-                  ? 'bg-cyan-500 text-slate-950 border-cyan-400 font-bold'
-                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
-              }`}
-            >
-              💎 Precisão & Postura ({categoryCounts.FINE_MOTOR + categoryCounts.RELAXATION})
-            </button>
-          </div>
-        </div>
-
-        {/* Seletor de Dinâmica da Bola (visível apenas quando há jogos de Futebol listados) */}
-        {filteredGames.some((item) => item.spec.targetType === 'soccer') && (
-          <div className="p-3.5 rounded-2xl bg-emerald-950/40 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="text-base">⚽</span>
-              <div>
-                <span className="font-bold text-emerald-300 flex items-center gap-2">
-                  <span>Futebol Terapêutico • Dinâmica da Bola</span>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                    Opção de Teste
-                  </span>
-                </span>
-                <p className="text-[11px] text-slate-400">
-                  Defesa com luvas no goleiro ou chute parabólico na rede em câmera ao vivo.
-                </p>
-              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setSoccerMotionMode('static')}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
-                    soccerMotionMode === 'static'
-                      ? 'bg-emerald-600 text-white shadow'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Bola Parada
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSoccerMotionMode('moving')}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
-                    soccerMotionMode === 'moving'
-                      ? 'bg-amber-500 text-slate-950 shadow'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Bola em Movimento
-                </button>
-              </div>
-
-              {soccerMotionMode === 'moving' && (
-                <div className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
-                  {(
-                    [
-                      { id: 'slow', label: 'Lenta' },
-                      { id: 'normal', label: 'Normal' },
-                      { id: 'fast', label: 'Rápida' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setSoccerBallSpeed(opt.id)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
-                        soccerBallSpeed === opt.id
-                          ? 'bg-sky-500 text-slate-950 shadow'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Grade de Jogos */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[60vh] overflow-y-auto pr-1">
-          {filteredGames.map((item) => (
-            <div
-              key={item.id}
-              className="group relative bg-slate-950/80 rounded-2xl border border-slate-800 hover:border-amber-500/50 transition-all p-4 flex flex-col justify-between overflow-hidden shadow-lg hover:shadow-amber-500/10 space-y-3"
-            >
-              {/* Miniatura do Cenário no Topo */}
-              <div className="relative h-28 rounded-xl overflow-hidden bg-slate-900 border border-slate-800/80 flex items-center justify-center">
-                {sanitizeBackgroundUrl(item.spec.backgroundUrl) && (
-                  <div
-                    className="absolute inset-0 bg-cover bg-center opacity-90 group-hover:scale-105 transition-transform duration-500"
-                    style={{ backgroundImage: `url(${sanitizeBackgroundUrl(item.spec.backgroundUrl)})` }}
-                  />
+            <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+              <div className="relative w-full sm:w-64">
+                <Search
+                  size={14}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#86868b]"
+                />
+                <input
+                  type="text"
+                  placeholder="Buscar protocolo..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-9 pr-8 py-1.5 bg-[#f5f5f7] border border-black/[0.06] rounded-full text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:outline-none focus:border-[#0071e3] focus:bg-white transition-colors"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    aria-label="Limpar busca"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#86868b] hover:text-[#1d1d1f]"
+                  >
+                    <X size={13} />
+                  </button>
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
-
-                {/* Selo Fundo Virtual estilo Teams + Mecânica */}
-                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-10">
-                  <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-slate-950/75 text-sky-300 border border-sky-400/40 backdrop-blur-md">
-                    Fundo Virtual
-                  </span>
-                  {getMechanicLabel(item.spec.mechanic) && (
-                    <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-950/85 text-emerald-300 border border-emerald-400/40 backdrop-blur-md">
-                      {getMechanicLabel(item.spec.mechanic)}
-                    </span>
-                  )}
-                </div>
-
-                {/* Ícone Grande do Alvo Animado */}
-                <div className="relative z-10 text-3xl filter drop-shadow-lg">
-                  {getTargetIcon(item.spec.targetType)}
-                </div>
-
-                {/* Tag de Patologia / Foco Clínico */}
-                <span
-                  className={`absolute top-2.5 right-2.5 text-[10px] font-bold px-2 py-0.5 rounded-full border backdrop-blur-md z-10 ${getTagColor(
-                    item.tag
-                  )}`}
-                >
-                  {item.tag}
-                </span>
-
-                {/* Cenário */}
-                <span className="absolute bottom-2 left-2.5 text-[10px] font-medium text-slate-300 z-10 flex items-center gap-1">
-                  <Layers size={10} className="text-amber-400" />
-                  {item.spec.scenarioName || 'Cenário'}
-                </span>
               </div>
 
-              {/* Título e Subtítulo */}
-              <div>
-                <h3 className="font-bold text-sm text-white group-hover:text-amber-300 transition-colors leading-tight">
-                  {item.title}
-                </h3>
-                <span className="text-[11px] text-slate-400 block mt-0.5 leading-snug">
-                  {item.subtitle}
-                </span>
-                <p className="text-[10px] text-slate-400/90 mt-2 line-clamp-2 leading-relaxed bg-slate-900/60 p-2 rounded-lg border border-slate-800/60">
-                  {item.clinicalIndication}
-                </p>
-              </div>
-
-              {/* Informações de Alvos, Tempo e Botão */}
-              <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 text-[11px] text-slate-300 font-mono">
-                  <span className="flex items-center gap-0.5 text-amber-300">
-                    <Target size={11} />
-                    {item.spec.targets}
-                  </span>
-                  <span>•</span>
-                  <span className="flex items-center gap-0.5 text-sky-300">
-                    <Clock size={11} />
-                    {item.spec.duration}s
-                  </span>
-                  <span>•</span>
-                  <span className="capitalize text-emerald-300">
-                    {item.spec.difficulty === 'easy' ? 'fácil' : item.spec.difficulty === 'hard' ? 'difícil' : 'médio'}
-                  </span>
-                </div>
-
-                <button
-                  onClick={() => {
-                    const specToLaunch =
-                      item.spec.targetType === 'soccer'
-                        ? {
-                            ...item.spec,
-                            ballMotionMode: soccerMotionMode,
-                            ballSpeed: soccerBallSpeed,
-                          }
-                        : item.spec;
-                    onLaunchGame(specToLaunch);
-                    onClose();
-                  }}
-                  className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-orange-500/20 transition-all transform hover:scale-105 active:scale-95"
-                >
-                  <Play size={11} className="fill-slate-950" />
-                  <span>Jogar</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Fechar catálogo"
+                className="w-8 h-8 rounded-full bg-black/[0.05] hover:bg-black/[0.1] text-[#6e6e73] hover:text-[#1d1d1f] flex items-center justify-center transition-colors shrink-0"
+              >
+                <X size={16} />
+              </button>
             </div>
-          ))}
+          </div>
+
+          {/* Abas segmentadas limpas */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {tabs.map((tab) => {
+              const isActive = searchTerm.trim() === '' && activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setActiveTab(tab.id);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full text-[12px] font-medium whitespace-nowrap transition-colors ${
+                    isActive
+                      ? 'bg-[#1d1d1f] text-white'
+                      : 'bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#e8e8ed]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Rodapé com Dica de Rede e Projetores */}
-        <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-          <div className="flex items-center gap-2">
-            <Activity size={14} className="text-amber-400" />
-            <span>Todos os {categoryCounts.ALL} jogos possuem cenários com Fundo Virtual (estilo Teams) e rodam nativamente sem GPU dedicada.</span>
+        {/* Lista com rolagem */}
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+          {/* Controle discreto para Futebol */}
+          {hasSoccerVisible && (
+            <div className="bg-white rounded-2xl border border-black/[0.06] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+              <span className="font-medium text-[#424245]">Dinâmica da bola (Futebol)</span>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 bg-[#f5f5f7] p-0.5 rounded-full border border-black/[0.04]">
+                  <button
+                    type="button"
+                    onClick={() => setSoccerMotionMode('static')}
+                    className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                      soccerMotionMode === 'static'
+                        ? 'bg-white text-[#1d1d1f] shadow-xs'
+                        : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                    }`}
+                  >
+                    Parada
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSoccerMotionMode('moving')}
+                    className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                      soccerMotionMode === 'moving'
+                        ? 'bg-white text-[#1d1d1f] shadow-xs'
+                        : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                    }`}
+                  >
+                    Em movimento
+                  </button>
+                </div>
+
+                {soccerMotionMode === 'moving' && (
+                  <div className="flex items-center gap-1 bg-[#f5f5f7] p-0.5 rounded-full border border-black/[0.04]">
+                    {(
+                      [
+                        { id: 'slow', label: 'Lenta' },
+                        { id: 'normal', label: 'Normal' },
+                        { id: 'fast', label: 'Rápida' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSoccerBallSpeed(opt.id)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                          soccerBallSpeed === opt.id
+                            ? 'bg-[#0071e3] text-white'
+                            : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {filteredGames.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-black/[0.06] py-12 px-6 text-center space-y-2">
+              <p className="text-[15px] font-medium text-[#1d1d1f]">Nenhum jogo encontrado</p>
+              <p className="text-[13px] text-[#6e6e73]">
+                Tente buscar por outro termo ou explore todas as categorias.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="mt-2 inline-flex px-4 py-1.5 rounded-full bg-[#f5f5f7] hover:bg-[#e8e8ed] text-[13px] font-medium text-[#0071e3] transition-colors"
+              >
+                Limpar busca
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {filteredGames.map((item) => {
+                const bgUrl = sanitizeBackgroundUrl(item.spec.backgroundUrl);
+                const badge = getCardBadge(item);
+                const isExpanded = expandedId === item.id;
+                const diffLabel =
+                  item.spec.difficulty === 'easy'
+                    ? 'Fácil'
+                    : item.spec.difficulty === 'hard'
+                      ? 'Difícil'
+                      : 'Médio';
+
+                return (
+                  <div
+                    key={item.id}
+                    className="group bg-white rounded-2xl border border-black/[0.06] hover:border-[#0071e3]/35 hover:shadow-[0_8px_24px_rgba(0,0,0,0.06)] transition-all overflow-hidden flex flex-col"
+                  >
+                    {/* Banner compacto */}
+                    <div className="relative h-24 bg-[#e8e8ed] overflow-hidden">
+                      {bgUrl && (
+                        <div
+                          className="absolute inset-0 bg-cover bg-center group-hover:scale-[1.03] transition-transform duration-500"
+                          style={{ backgroundImage: `url(${bgUrl})` }}
+                        />
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-black/5 to-transparent" />
+
+                      {badge && (
+                        <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-white/85 backdrop-blur-md text-[11px] font-medium text-[#1d1d1f] shadow-xs">
+                          {badge}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Conteúdo essencial */}
+                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                      <div>
+                        <h3 className="text-[15px] font-semibold tracking-[-0.015em] text-[#1d1d1f] leading-snug">
+                          {item.title}
+                        </h3>
+                        <p className="text-[13px] text-[#6e6e73] mt-0.5 line-clamp-1">
+                          {item.subtitle}
+                        </p>
+
+                        <button
+                          type="button"
+                          onClick={() => setExpandedId(isExpanded ? null : item.id)}
+                          aria-expanded={isExpanded}
+                          className="mt-2 inline-flex items-center gap-1 text-[12px] font-medium text-[#6e6e73] hover:text-[#1d1d1f] transition-colors"
+                        >
+                          <span>Indicação clínica</span>
+                          <ChevronDown
+                            size={13}
+                            className={`transition-transform duration-200 ${
+                              isExpanded ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {isExpanded && (
+                          <p className="mt-2 text-[12px] text-[#424245] leading-relaxed bg-[#f5f5f7] rounded-xl px-3 py-2 animate-fadeIn">
+                            {item.clinicalIndication}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pt-3 border-t border-black/[0.05] flex items-center justify-between gap-2">
+                        <span className="text-[12px] text-[#6e6e73] tabular-nums">
+                          {item.spec.targets} alvos · {formatDurationShort(item.spec.duration)} ·{' '}
+                          {diffLabel}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => handleLaunchItem(item)}
+                          className="px-4 py-1.5 rounded-full bg-[#0071e3] hover:bg-[#0077ed] text-white text-[13px] font-medium flex items-center gap-1.5 transition-colors shrink-0"
+                        >
+                          <Play size={12} className="fill-white" />
+                          <span>Iniciar</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Rodapé limpo */}
+        <div className="bg-white/85 backdrop-blur-xl border-t border-black/[0.06] px-6 py-3 flex items-center justify-between gap-3 text-[12px] text-[#6e6e73] shrink-0">
+          <div className="flex items-center gap-2.5">
+            <span>
+              Exibindo {filteredGames.length} de {tabCounts.ALL} protocolos
+            </span>
+            {activeTab === 'FEATURED' && searchTerm.trim() === '' && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('ALL')}
+                className="font-medium text-[#0071e3] hover:underline"
+              >
+                Ver todos
+              </button>
+            )}
           </div>
+
           <button
+            type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-300 transition-colors font-semibold"
+            className="px-3.5 py-1.5 rounded-full hover:bg-black/[0.05] text-[#1d1d1f] font-medium transition-colors"
           >
             Fechar
           </button>

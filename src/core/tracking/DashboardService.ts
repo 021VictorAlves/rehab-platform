@@ -47,6 +47,8 @@ export interface StoredDashboardSession {
   accuracy: number;
   movementsCount: number;
   starsCollected: number;
+  totalTargets?: number;
+  completedGoal?: boolean;
   movementName: string;
   grade: 'S' | 'A' | 'B' | 'C';
   averageReactionTimeMs?: number;
@@ -118,6 +120,8 @@ function mapEntityToStoredSession(entity: SessionEntity): StoredDashboardSession
     accuracy,
     movementsCount: Math.max(0, Math.round(entity.totalRepetitions ?? 0)),
     starsCollected: entity.targetsHit ?? entity.totalRepetitions ?? 0,
+    ...(entity.totalTargets !== undefined ? { totalTargets: entity.totalTargets } : {}),
+    ...(entity.completedGoal !== undefined ? { completedGoal: entity.completedGoal } : {}),
     movementName: entity.exerciseName || 'Sessão Terapêutica',
     grade: entity.performanceGrade ?? computeGrade(accuracy),
     averageReactionTimeMs: entity.averageReactionTimeMs,
@@ -207,6 +211,19 @@ export class DashboardService {
   }
 
   /**
+   * Retorna cópia das sessões armazenadas (filtradas por patientId) ordenadas da mais recente para a mais antiga.
+   */
+  public getSessions(patientId?: string | null): StoredDashboardSession[] {
+    const normalizedFilter = !patientId || patientId === 'ALL' ? 'ALL' : patientId;
+    const sessions = this.loadStoredSessions();
+    const scoped =
+      normalizedFilter === 'ALL'
+        ? sessions
+        : sessions.filter((s) => s.patientId === normalizedFilter);
+    return [...scoped].sort((a, b) => b.completedAt - a.completedAt);
+  }
+
+  /**
    * Sincroniza sessões gravadas no IndexedDB para garantir fonte única de verdade
    * entre todos os minijogos (catálogo, futebol, IA, criador e Reach Stars clássico).
    */
@@ -247,6 +264,8 @@ export class DashboardService {
     accuracy: number;
     movementsCount: number;
     starsCollected?: number;
+    totalTargets?: number;
+    completedGoal?: boolean;
     movementName?: string;
     grade?: 'S' | 'A' | 'B' | 'C';
     averageReactionTimeMs?: number;
@@ -274,6 +293,8 @@ export class DashboardService {
       accuracy: Math.max(0, Math.min(100, Math.round(session.accuracy))),
       movementsCount: Math.max(0, Math.round(session.movementsCount)),
       starsCollected: Math.max(0, Math.round(session.starsCollected ?? 0)),
+      ...(session.totalTargets !== undefined ? { totalTargets: session.totalTargets } : {}),
+      ...(session.completedGoal !== undefined ? { completedGoal: session.completedGoal } : {}),
       movementName: session.movementName || 'Sessão Terapêutica',
       grade: session.grade ?? computeGrade(session.accuracy),
       averageReactionTimeMs: session.averageReactionTimeMs,

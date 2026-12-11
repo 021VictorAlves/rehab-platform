@@ -1,9 +1,13 @@
+import type { PatientSex } from '../patients/PatientProfileService';
 import type { ReachHeatmapGrid } from '../tracking/BiomechanicsSessionCollector';
+import type { NormativeTimeComparison } from './ClinicalBenchmarkService';
+import type { LongitudinalProgressData } from './LongitudinalProgressService';
 
 export interface ClinicalReportData {
   // Identificação do Paciente & Sessão
   patientName: string;
   patientId: string;
+  patientSex?: PatientSex;
   condition: 'AVC' | 'PARKINSON' | 'OUTRA' | string;
   affectedLimb: 'direito' | 'esquerdo' | 'bilateral' | string;
   therapistName: string;
@@ -16,6 +20,11 @@ export interface ClinicalReportData {
   gameName: string;
   scenarioName?: string;
   protocolDescription: string;
+  gameBodySegment?: string;
+  gameMechanic?: string;
+  gameDifficulty?: 'easy' | 'medium' | 'hard';
+  holdDurationMs?: number;
+  ballMotionMode?: 'static' | 'moving';
   durationSeconds: number;
   totalScore: number;
   performanceGrade: 'S' | 'A' | 'B' | 'C';
@@ -49,6 +58,10 @@ export interface ClinicalReportData {
   peakAngularVelocityDegPerSec?: number;
   peakKneeFlexionDeg?: number;
   reachHeatmap?: ReachHeatmapGrid;
+
+  // Evolução Longitudinal & Comparativo Normativo
+  longitudinal?: LongitudinalProgressData;
+  normativeBenchmark?: NormativeTimeComparison;
 
   // Movimentos Posturais Detectados Complementares
   movementsList?: Array<{ name: string; count: number }>;
